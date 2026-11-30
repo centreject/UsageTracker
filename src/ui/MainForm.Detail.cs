@@ -48,7 +48,7 @@ namespace UsageTracker.Ui
             PeriodRange(out from, out to);
             double[] vals; string[] axis, tips;
             // 첫 기록 전 칸은 흐리게 ("기록이 없던 날"과 "기록을 시작하기 전"을 구분)
-            DateTime? firstRec = UsageReader.FirstRecord(dataDir);
+            DateTime? firstRec = firstRecord;
             if (period == Period.Year)
             {
                 vals = new double[12]; axis = new string[12]; tips = new string[12];
@@ -73,11 +73,18 @@ namespace UsageTracker.Ui
             trend.SetBars(vals, axis, tips, "날짜별 · " + who, color, dimD);
         }
 
+        internal static string FormatPeriodEdge(DateTime t, DateTime periodStart, bool isDay)
+        {
+            if (!isDay) return t.ToString("M월 d일 HH:mm");
+            if (t >= periodStart.Date.AddDays(1) && t.TimeOfDay == TimeSpan.Zero) return "24:00";
+            return t.ToString("HH:mm");
+        }
+
         void ShowDetail(string key)
         {
             detail.SuspendLayout();
-            foreach (Control c in detail.Controls) c.Dispose();
-            detail.Controls.Clear();
+            detailTip.RemoveAll();
+            while (detail.Controls.Count > 0) detail.Controls[0].Dispose();
             detail.RowStyles.Clear();
             detail.RowCount = 0;
 
@@ -92,9 +99,9 @@ namespace UsageTracker.Ui
                 if (sum.ActiveSegments.Count > 0)
                 {
                     DateTime firstUse = sum.ActiveSegments.Min(s => s.Start), lastUse = sum.ActiveSegments.Max(s => s.End);
-                    string fmt = period == Period.Day ? "HH:mm" : "M월 d일 HH:mm";
-                    AddField("처음 사용", firstUse.ToString(fmt));
-                    AddField("마지막 사용", lastUse.ToString(fmt));
+                    bool isDay = period == Period.Day;
+                    AddField("처음 사용", FormatPeriodEdge(firstUse, sum.From, isDay));
+                    AddField("마지막 사용", FormatPeriodEdge(lastUse, sum.From, isDay));
                 }
                 var top = rows.Where(r => r.Key != HiddenKey && !r.Hidden && r.Active > 0).OrderByDescending(r => r.Active).Take(3).ToList();
                 if (top.Count > 0)
@@ -147,7 +154,7 @@ namespace UsageTracker.Ui
                         Dictionary<DateTime, double> daily;
                         sum.DailyActive.TryGetValue(key, out daily);
                         int streak;
-                        var firstRec = UsageReader.FirstRecord(dataDir);   // 기록을 시작하기 전 날은 세지 않는다
+                        var firstRec = firstRecord;   // 기록을 시작하기 전 날은 세지 않는다
                         if (firstRec != null && firstRec.Value.Date > pFrom) pFrom = firstRec.Value.Date;
                         if (pFrom > end) pFrom = end;
                         int days = UsageReader.DaysUsed(daily, pFrom, end, 60, out streak);
@@ -159,7 +166,6 @@ namespace UsageTracker.Ui
                 // 스팀의 "총 플레이 시간"처럼, 보고 있는 기간과 상관없는 전체·최근 2주 기록
                 AddHeader("전체 기록");
                 DateTime nowT = DateTime.Now, tomorrow = DateTime.Today.AddDays(1);
-                var firstMonth = UsageReader.FirstMonth(dataDir);
                 double all = firstMonth == null ? 0 : UsageReader.AppSeconds(dataDir, ids, kind, firstMonth.Value, tomorrow, nowT, recorderAlive);
                 double recent = UsageReader.AppSeconds(dataDir, ids, kind, DateTime.Today.AddDays(-13), tomorrow, nowT, recorderAlive);
                 AddField("전체 " + verb, all > 0 ? Fmt.Short(all) : "–");
@@ -194,7 +200,7 @@ namespace UsageTracker.Ui
                         detailTip.SetToolTip(v, path);
                         if (File.Exists(path))
                         {
-                            var link = new LinkLabel { Text = "파일 위치 열기", AutoSize = true, Margin = new Padding(0, 2, 0, 8), LinkColor = theme.Accent };
+                            var link = new LinkLabel { Text = "파일 위치 열기", AutoSize = true, Margin = new Padding(0, 2, 0, 8), LinkColor = theme.Accent, ActiveLinkColor = theme.Accent, VisitedLinkColor = theme.Accent };
                             link.LinkClicked += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { } };
                             AddRow(new Label(), link);
                         }

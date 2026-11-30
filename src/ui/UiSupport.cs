@@ -27,7 +27,9 @@ namespace UsageTracker.Ui
         {
             this.list = list;
             this.texts = texts;
-            if (list.IsHandleCreated) Attach(); else list.HandleCreated += (s, e) => Attach();
+            if (list.IsHandleCreated) Attach();
+            list.HandleCreated += (s, e) => Attach();
+            list.HandleDestroyed += (s, e) => { tracking = false; shown = -1; if (Handle != IntPtr.Zero) ReleaseHandle(); };
         }
 
         void Attach()
@@ -220,6 +222,9 @@ namespace UsageTracker.Ui
         /// <summary>앱 구별용 색 목록 (테마별).</summary>
         public Color[] Palette { get { return Dark ? DarkPalette : LightPalette; } }
 
+        /// <summary>색 슬롯 배정 기준 팔레트 (라이트·다크 전환에도 슬롯이 바뀌지 않도록 고정).</summary>
+        public static Color[] ReferencePalette { get { return LightPalette; } }
+
         /// <summary>색 슬롯 번호(처음 기록된 순서)로 색을 고른다.</summary>
         public Color SlotColor(int slot)
         {
@@ -291,8 +296,8 @@ namespace UsageTracker.Ui
                         Color c = bmp.GetPixel(x, y);
                         if (c.A < 128) continue;
                         opaque++;
-                        float s = c.GetSaturation(), v = Math.Max(c.R, Math.Max(c.G, c.B)) / 255f;
                         int mn = Math.Min(c.R, Math.Min(c.G, c.B)), mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                        float v = mx / 255f;
                         double sv = mx == 0 ? 0 : (mx - mn) / (double)mx;   // HSV 채도
                         if (sv < 0.35 || v < 0.25) continue;
                         double w = sv * v;

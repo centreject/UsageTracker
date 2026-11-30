@@ -7,15 +7,24 @@ $cases = @(@('month-dark', '--view=2 --select=chrome.exe --theme=dark'), @('mont
            @('day', '--view=0 --select=chrome.exe --theme=dark'), @('year', '--view=3 --select=kakaotalk.exe --theme=dark'))
 foreach ($c in $cases) {
   $data = Join-Path $env:TEMP ('cs-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
-  Copy-Item $Demo $data -Recurse
-  Remove-Item (Join-Path $data 'ui.ini') -ErrorAction SilentlyContinue
-  $p = Start-Process $Exe -ArgumentList ("--ui `"--data=$data`" " + $c[1]) -PassThru
-  $h = [IntPtr]::Zero
-  for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh(); $h = $p.MainWindowHandle }
-  [void][CS.U]::MoveWindow($h, 0, 0, 1100, 800, $true)
-  Start-Sleep 1.5
-  $bmp = New-Object Drawing.Bitmap 1100, 800; $g = [Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc(); [void][CS.U]::PrintWindow($h, $hdc, 2); $g.ReleaseHdc($hdc); $g.Dispose()
-  $bmp.Save("$Out-$($c[0]).png"); $bmp.Dispose()
-  $p.Kill(); Start-Sleep -Milliseconds 300
-  Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+  $p = $null
+  try {
+    Copy-Item $Demo $data -Recurse
+    Remove-Item (Join-Path $data 'ui.ini') -ErrorAction SilentlyContinue
+    $p = Start-Process $Exe -ArgumentList ("--ui `"--data=$data`" " + $c[1]) -PassThru
+    $h = [IntPtr]::Zero
+    for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh(); $h = $p.MainWindowHandle }
+    if ($h -eq [IntPtr]::Zero) { throw "stats window did not open in time ($($c[0]))" }
+    [void][CS.U]::MoveWindow($h, 0, 0, 1100, 800, $true)
+    Start-Sleep 1.5
+    $bmp = New-Object Drawing.Bitmap 1100, 800
+    try {
+      $g = [Drawing.Graphics]::FromImage($bmp)
+      try { $hdc = $g.GetHdc(); try { [void][CS.U]::PrintWindow($h, $hdc, 2) } finally { $g.ReleaseHdc($hdc) } } finally { $g.Dispose() }
+      $bmp.Save("$Out-$($c[0]).png")
+    } finally { $bmp.Dispose() }
+  } finally {
+    if ($p -and -not $p.HasExited) { $p.Kill(); Start-Sleep -Milliseconds 300 }
+    Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }

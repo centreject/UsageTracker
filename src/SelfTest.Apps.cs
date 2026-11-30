@@ -240,5 +240,36 @@ namespace UsageTracker
                 True("오류 링크 라이트 위험 색", dangerLink.LinkColor == Ui.Themer.Danger(light));
             }
         }
+
+        static void T48_UiPolishAndCheckBox()
+        {
+            using (var cb = new Ui.Themer.ThemedCheckBox { Text = "숨긴 항목 보기", AutoSize = true, Font = System.Drawing.SystemFonts.MessageBoxFont })
+            {
+                double k = cb.DeviceDpi / 96.0;
+                int box = (int)Math.Round(14 * k), gap = (int)Math.Round(6 * k);
+                var text = System.Windows.Forms.TextRenderer.MeasureText(cb.Text, cb.Font, new System.Drawing.Size(int.MaxValue, int.MaxValue),
+                    System.Windows.Forms.TextFormatFlags.NoPrefix | System.Windows.Forms.TextFormatFlags.SingleLine);
+                var pref = cb.GetPreferredSize(System.Drawing.Size.Empty);
+                True("체크 상자 자동 너비가 상자+간격+글자를 포함", pref.Width >= box + gap + text.Width);
+            }
+
+            var day = new DateTime(2026, 11, 30);
+            True("일 보기 자정 시작은 00:00", Ui.MainForm.FormatPeriodEdge(day, day, true) == "00:00");
+            True("일 보기 일반 시각", Ui.MainForm.FormatPeriodEdge(day.AddHours(9).AddMinutes(5), day, true) == "09:05");
+            True("일 보기 자정 종료는 24:00", Ui.MainForm.FormatPeriodEdge(day.AddDays(1), day, true) == "24:00");
+            True("주·월 보기 시각 형식", Ui.MainForm.FormatPeriodEdge(day.AddHours(9).AddMinutes(5), day, false) == "11월 30일 09:05");
+
+            True("기준 팔레트 길이 일치", Ui.Theme.ReferencePalette.Length == Ui.Theme.Light().Palette.Length
+                && Ui.Theme.ReferencePalette.Length == Ui.Theme.DarkTheme().Palette.Length);
+
+            string d = NewDir();
+            var m = new DateTime(2026, 3, 1);
+            File.WriteAllText(SessionFormat.FileFor(d, m),
+                "V\t1\r\nA\t2026-03-05 08:30:00\t2026-03-05 09:00:00\ta.exe\r\nF\t2026-03-05 09:00:00\r\n",
+                new UTF8Encoding(false));
+            var fm = UsageReader.FirstMonth(d);
+            True("첫 기록 조회(캐시 월 재사용)", UsageReader.FirstRecord(d, fm) == new DateTime(2026, 3, 5, 8, 30, 0)
+                && UsageReader.FirstRecord(d, fm) == UsageReader.FirstRecord(d));
+        }
     }
 }
