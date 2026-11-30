@@ -5,6 +5,10 @@
 
 ## [미출시]
 
+## [0.9.10] - 2026-11-30
+
+PR #3 (v0.9.8 검토 반영). 통계 창만 바뀜, 기록 프로그램 동작은 0.9.9와 같음
+
 ### 수정
 - 통계 창 상세 패널을 다시 그릴 때 `foreach` 중 `Dispose()`로 자식 컨트롤 절반이 해제되지 않던 누수 수정 및 `detailTip.RemoveAll()` 정리 추가
 - 다크·라이트 테마 체크 상자(`ThemedCheckBox`)의 `GetPreferredSize`를 재정의해 `AutoSize`에서 오른쪽 끝 글자가 잘리지 않도록 수정
@@ -15,7 +19,7 @@
 ### 개선
 - 앱 색 배정(`BuildColorIndex`)을 고정 기준 팔레트로 통일해 테마 전환 시 슬롯이 바뀌지 않게 하고, 새 앱이 없을 때 중복 재계산 생략 및 `DominantHue` 불필요 계산 제거
 - `FirstMonth`·`FirstRecord`를 `RefreshData()`당 한 번만 읽어 행 선택마다 `Directory.GetFiles`를 반복하지 않도록 개선, 미사용 `startLink` 컨트롤 제거
-- `tools/ui-day-shot.ps1`·`tools/ui-shots.ps1`에 `try/finally` 정리와 창/단추 핸들 검사 추가, 자체 시험 T49 추가
+- `tools/ui-day-shot.ps1`·`tools/ui-shots.ps1`에 `try/finally` 정리와 창/단추 핸들 검사 추가, 자체 시험 T49 추가 (49개 시험·234개 확인)
 
 ## [0.9.9] - 2026-11-30
 
