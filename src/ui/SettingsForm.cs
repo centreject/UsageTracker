@@ -17,9 +17,9 @@ namespace UsageTracker.Ui
         readonly Theme theme;
         readonly Settings settings;
         readonly NumericUpDown idle = new NumericUpDown { Minimum = 1, Maximum = 120 };
-        readonly CheckBox autoStart = new CheckBox { Text = "Windows 시작 시 실행", AutoSize = true };
+        readonly CheckBox autoStart = new Themer.ThemedCheckBox { Text = "Windows 시작 시 실행", AutoSize = true };
         bool autoStartInitially;
-        readonly CheckBox updateCheck = new CheckBox { Text = "새 버전 알림 (일주일에 한 번 확인)", AutoSize = true };
+        readonly CheckBox updateCheck = new Themer.ThemedCheckBox { Text = "새 버전 알림 (일주일에 한 번 확인)", AutoSize = true };
         List<string> excluded = new List<string>();
         bool excludeChanged;
         readonly ListBox excludeList = new ListBox { SelectionMode = SelectionMode.MultiExtended, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };

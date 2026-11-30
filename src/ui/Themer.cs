@@ -26,8 +26,10 @@ namespace UsageTracker.Ui
         {
             if (c is Form || c is Panel || c is SplitterPanel || c is TableLayoutPanel || c is FlowLayoutPanel || c is UserControl)
             {
-                c.BackColor = c.Tag as string == "panel" ? t.Panel : t.Back;
+                c.BackColor = c.Tag as string == "panel" ? t.Panel : c.Tag as string == "warn" ? WarnBack(t) : t.Back;
                 c.ForeColor = t.Text;
+                // 스크롤되는 패널(상세 패널 등)의 스크롤바도 테마에 맞춘다 (다크에서 흰 스크롤바가 튀지 않게)
+                if (!(c is Form) && ((ScrollableControl)c).AutoScroll) DarkScrollBars(c, t);
             }
             else if (c is SplitContainer)
             {
@@ -41,7 +43,7 @@ namespace UsageTracker.Ui
             }
             else if (c is Label)
             {
-                c.ForeColor = c.Tag as string == "subtle" ? t.Subtle : (c.Tag as string == "danger" ? Danger(t) : t.Text);
+                c.ForeColor = c.Tag as string == "subtle" ? t.Subtle : c.Tag as string == "danger" ? Danger(t) : c.Tag as string == "warn" ? WarnText(t) : t.Text;
             }
             else if (c is RadioButton && ((RadioButton)c).Appearance == Appearance.Button)
             {
@@ -61,6 +63,7 @@ namespace UsageTracker.Ui
                 b.BackColor = t.Back;
                 b.ForeColor = c.Tag as string == "danger" ? Danger(t) : (c.Tag as string == "subtle" ? t.Subtle : t.Text);
                 if (c is FlatButton) ((FlatButton)c).Theme = t;
+                if (c is ThemedCheckBox) ((ThemedCheckBox)c).Theme = t;
             }
             else if (c is TextBox || c is NumericUpDown)
             {
@@ -71,14 +74,31 @@ namespace UsageTracker.Ui
             {
                 c.BackColor = t.Back;
                 c.ForeColor = t.Text;
-                if (c.IsHandleCreated) SetWindowTheme(c.Handle, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
-                else c.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
+                if (c.IsHandleCreated) ThemeListView(c.Handle, t);
+                else c.HandleCreated += (s, e) => ThemeListView(((Control)s).Handle, t);
             }
             else if (c is TimelineControl) { ((TimelineControl)c).Theme = t; c.Invalidate(); }
             else if (c is HourlyChart) { ((HourlyChart)c).Theme = t; c.Invalidate(); }
 
             if (c.ContextMenuStrip != null) Menu(c.ContextMenuStrip, t);
             foreach (Control child in c.Controls) Apply(child, t);
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+        /// <summary>목록과 그 머리글을 테마에 맞춘다. 머리글은 마지막 열 오른쪽 빈자리를 Windows가 그리므로,
+        /// 머리글에도 다크 테마를 입혀야 다크에서 흰 세로 막대가 생기지 않는다.</summary>
+        static void ThemeListView(IntPtr h, Theme t)
+        {
+            SetWindowTheme(h, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
+            IntPtr header = SendMessage(h, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
+            if (header != IntPtr.Zero) SetWindowTheme(header, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
+        }
+
+        static void DarkScrollBars(Control c, Theme t)
+        {
+            if (c.IsHandleCreated) SetWindowTheme(c.Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
+            else c.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
         }
 
         /// <summary>두 색을 섞는다. k=0이면 a, 1이면 b.</summary>
@@ -88,6 +108,52 @@ namespace UsageTracker.Ui
         }
 
         public static Color Danger(Theme t) { return t.Dark ? Color.FromArgb(0xe6, 0x67, 0x67) : Color.FromArgb(0xd0, 0x3b, 0x3b); }
+
+        /// <summary>경고 띠(기록 프로그램 꺼짐) 배경·글씨.</summary>
+        public static Color WarnBack(Theme t) { return t.Dark ? Color.FromArgb(0x4a, 0x3b, 0x10) : Color.FromArgb(0xff, 0xf1, 0xc2); }
+        public static Color WarnText(Theme t) { return t.Dark ? Color.FromArgb(0xf5, 0xd7, 0x7a) : Color.FromArgb(0x6b, 0x52, 0x00); }
+
+        /// <summary>
+        /// 테마 색 체크 상자. 기본 평면 체크 상자는 다크 테마에서 회색으로 채운 사각형이라 켜짐·꺼짐을 구분하기 어렵다:
+        /// 꺼짐은 테두리만, 켜짐은 강조색으로 채우고 흰 체크 표시.
+        /// </summary>
+        public sealed class ThemedCheckBox : CheckBox
+        {
+            Theme theme;
+            public Theme Theme { get { return theme; } set { theme = value; Invalidate(); } }
+
+            protected override void OnCheckedChanged(EventArgs e) { base.OnCheckedChanged(e); Invalidate(); }
+            protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                if (theme == null) { base.OnPaint(e); return; }
+                var g = e.Graphics;
+                g.Clear(Parent != null ? Parent.BackColor : BackColor);
+                double k = DeviceDpi / 96.0;
+                int box = (int)Math.Round(14 * k), gap = (int)Math.Round(6 * k);
+                var r = new Rectangle(0, (Height - box) / 2, box - 1, box - 1);
+                Color accent = Enabled ? theme.Accent : Mix(theme.Back, theme.Accent, 0.45);
+                Color line = Enabled ? theme.Subtle : Mix(theme.Back, theme.Subtle, 0.5);
+                using (var fill = new SolidBrush(Checked ? accent : (theme.Dark ? theme.Back : Color.White))) g.FillRectangle(fill, r);
+                using (var pen = new Pen(Checked ? accent : line)) g.DrawRectangle(pen, r);
+                if (Checked)
+                {
+                    var old = g.SmoothingMode;
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (var pen = new Pen(Color.White, (float)(1.8 * k)))
+                        g.DrawLines(pen, new[] {
+                            new PointF(r.X + box * 0.22f, r.Y + box * 0.52f),
+                            new PointF(r.X + box * 0.42f, r.Y + box * 0.72f),
+                            new PointF(r.X + box * 0.78f, r.Y + box * 0.30f) });
+                    g.SmoothingMode = old;
+                }
+                var tr = new Rectangle(box + gap, 0, Width - box - gap, Height);
+                TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Mix(theme.Back, theme.Text, 0.42),
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, tr);
+            }
+        }
 
         public static void Menu(ToolStrip m, Theme t)
         {

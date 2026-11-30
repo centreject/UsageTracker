@@ -31,8 +31,8 @@ namespace UsageTracker.Ui
         Theme theme = Theme.FromSystem();
         bool showHidden;
         public bool DevMode;                       // --data로 실행 (자동 시작을 건드리지 않음)
-        readonly CheckBox showHiddenBox = new CheckBox();
-        readonly CheckBox favOnlyBox = new CheckBox();
+        readonly CheckBox showHiddenBox = new Themer.ThemedCheckBox();
+        readonly CheckBox favOnlyBox = new Themer.ThemedCheckBox();
         readonly TextBox searchBox = new TextBox();
         string search = "";
         bool favOnly;
@@ -68,6 +68,9 @@ namespace UsageTracker.Ui
         readonly Label summary = new Label();
         readonly Label status = new Label();
         readonly LinkLabel startLink = new LinkLabel();
+        // 기록 프로그램이 꺼져 있을 때 위쪽에 띄우는 경고 띠 (가장 중요한 상태라 구석의 작은 글씨로는 부족하다는 피드백)
+        readonly FlowLayoutPanel warnBand = new FlowLayoutPanel { Tag = "warn" };
+        readonly Button warnStart = new Themer.FlatButton();
         readonly LinkLabel errorLink = new LinkLabel();
         DateTime todaySeen = DateTime.Today;
         readonly Timer refreshTimer = new Timer { Interval = 60000 };
@@ -131,6 +134,7 @@ namespace UsageTracker.Ui
             {
                 Microsoft.Win32.SystemEvents.UserPreferenceChanged -= onPref;
                 refreshTimer.Dispose();
+                detailTip.Dispose();
                 if (icons != null) icons.Dispose();
                 if (titleFont != null) titleFont.Dispose();
                 if (boldFont != null) boldFont.Dispose();
@@ -156,6 +160,7 @@ namespace UsageTracker.Ui
             Load += (s, e) =>
             {
                 Themer.TitleBar(this, theme);
+                ActiveControl = list;   // 처음 포커스는 목록에 (검색칸에 두면 테두리가 튄다. Ctrl+F로 검색)
                 // 상세 패널: 창 폭의 30% (배율 반영 240–330px). 저장한 경계가 지금 창에 맞으면 그대로
                 int detailMin = ScalePx(240), detailMax = ScalePx(330), listMin = ScalePx(300);
                 int detailW = Math.Max(detailMin, Math.Min(detailMax, split.Width * 3 / 10));
@@ -206,7 +211,7 @@ namespace UsageTracker.Ui
             periodLabel.Font = boldFont;
             ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
             if (rootLayout != null && rootLayout.RowStyles.Count > 3)
-                rootLayout.RowStyles[3].Height = (float)Math.Round(200 * newDpi / 96.0);
+                rootLayout.RowStyles[3].Height = (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
             for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
             int iconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;

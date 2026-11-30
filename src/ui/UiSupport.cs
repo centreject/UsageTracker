@@ -7,6 +7,123 @@ using System.Windows.Forms;
 
 namespace UsageTracker.Ui
 {
+    /// <summary>
+    /// 목록 머리글에 마우스를 올리면 그 열의 뜻을 풍선 도움말로 보여 준다 ("활성 시간"과 "실행 시간"이 무엇이 다른지 등).
+    /// 머리글은 목록과 다른 창이라 목록의 마우스 이벤트로는 알 수 없어 머리글 창 메시지를 직접 본다.
+    /// </summary>
+    sealed class HeaderTips : NativeWindow, IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)] struct TRACKMOUSEEVENT { public int cbSize; public uint dwFlags; public IntPtr hwndTrack; public uint dwHoverTime; }
+        [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT e);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+        readonly ListView list;
+        readonly string[] texts;
+        readonly ToolTip tip = new ToolTip { AutoPopDelay = 15000 };
+        int shown = -1;
+        bool tracking;
+
+        public HeaderTips(ListView list, string[] texts)
+        {
+            this.list = list;
+            this.texts = texts;
+            if (list.IsHandleCreated) Attach(); else list.HandleCreated += (s, e) => Attach();
+        }
+
+        void Attach()
+        {
+            IntPtr header = SendMessage(list.Handle, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
+            if (header != IntPtr.Zero && Handle == IntPtr.Zero) AssignHandle(header);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0200 /*WM_MOUSEMOVE*/)
+            {
+                if (!tracking)
+                {
+                    var t = new TRACKMOUSEEVENT { cbSize = Marshal.SizeOf(typeof(TRACKMOUSEEVENT)), dwFlags = 0x2 /*TME_LEAVE*/, hwndTrack = m.HWnd };
+                    tracking = TrackMouseEvent(ref t);
+                }
+                int x = (short)(m.LParam.ToInt64() & 0xFFFF), col = -1, left = 0;
+                for (int i = 0; i < list.Columns.Count; i++)
+                {
+                    int w = list.Columns[i].Width;
+                    if (x >= left && x < left + w) { col = i; break; }
+                    left += w;
+                }
+                if (col != shown)
+                {
+                    shown = col;
+                    if (col >= 0 && col < texts.Length && !string.IsNullOrEmpty(texts[col]))
+                        tip.Show(texts[col], list, Math.Max(0, left), list.Font.Height + 10, 15000);
+                    else tip.Hide(list);
+                }
+            }
+            else if (m.Msg == 0x02A3 /*WM_MOUSELEAVE*/)
+            {
+                tracking = false;
+                shown = -1;
+                tip.Hide(list);
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            tip.Dispose();
+            if (Handle != IntPtr.Zero) ReleaseHandle();
+        }
+    }
+
+    /// <summary>
+    /// 목록의 마지막 줄 아래 빈 곳을 배경색으로 덮는다. Windows 목록은 줄이 없는 아래쪽까지 열 구분선을 그려
+    /// 앱이 몇 개 없을 때 빈 칸이 지저분해 보인다는 피드백 (그리기는 Windows가 하므로 그린 뒤에 덮는다).
+    /// </summary>
+    sealed class ListFiller : NativeWindow
+    {
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+
+        readonly ListView list;
+        readonly Func<Color> back;
+
+        public ListFiller(ListView list, Func<Color> back)
+        {
+            this.list = list;
+            this.back = back;
+            if (list.IsHandleCreated) AssignHandle(list.Handle);
+            list.HandleCreated += (s, e) => { if (Handle == IntPtr.Zero) AssignHandle(list.Handle); };
+            list.HandleDestroyed += (s, e) => ReleaseHandle();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x000F /*WM_PAINT*/) return;
+            try
+            {
+                int top;
+                if (list.Items.Count > 0)
+                    top = list.Items[list.Items.Count - 1].Bounds.Bottom;
+                else
+                {
+                    // 줄이 없으면 머리글 바로 아래부터
+                    IntPtr header = SendMessage(list.Handle, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
+                    RECT r;
+                    top = header != IntPtr.Zero && GetWindowRect(header, out r) ? r.B - r.T : 0;
+                }
+                var client = list.ClientRectangle;
+                if (top >= client.Bottom) return;
+                using (var g = Graphics.FromHwnd(list.Handle))
+                using (var b = new SolidBrush(back()))
+                    g.FillRectangle(b, 0, top, client.Width, client.Bottom - top);
+            }
+            catch { }
+        }
+    }
+
     /// <summary>시간 표시 형식.</summary>
     static class Fmt
     {
@@ -100,6 +217,9 @@ namespace UsageTracker.Ui
 
         static Color Hex(int rgb) { return Color.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
 
+        /// <summary>앱 구별용 색 목록 (테마별).</summary>
+        public Color[] Palette { get { return Dark ? DarkPalette : LightPalette; } }
+
         /// <summary>색 슬롯 번호(처음 기록된 순서)로 색을 고른다.</summary>
         public Color SlotColor(int slot)
         {
@@ -147,6 +267,47 @@ namespace UsageTracker.Ui
             if (img == null) img = fallback;
             cache[key] = img;
             return img;
+        }
+
+        readonly Dictionary<string, double> hues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 아이콘에서 가장 많이 쓰인 색의 색상(0–360°). 투명·흰색·회색·검정 픽셀은 빼고, 채도가 높은 픽셀을 10° 칸으로 모아
+        /// 가장 큰 칸을 고른다. 색 있는 픽셀이 거의 없는 아이콘(메모장 같은 무채색)이면 NaN.
+        /// </summary>
+        public double DominantHue(string key, string path)
+        {
+            double h;
+            if (hues.TryGetValue(key, out h)) return h;
+            h = double.NaN;
+            var bmp = Get(key, path) as Bitmap;
+            if (bmp != null && bmp != fallback)
+            {
+                var bins = new double[36];
+                double colorful = 0; int opaque = 0;
+                for (int y = 0; y < bmp.Height; y++)
+                    for (int x = 0; x < bmp.Width; x++)
+                    {
+                        Color c = bmp.GetPixel(x, y);
+                        if (c.A < 128) continue;
+                        opaque++;
+                        float s = c.GetSaturation(), v = Math.Max(c.R, Math.Max(c.G, c.B)) / 255f;
+                        int mn = Math.Min(c.R, Math.Min(c.G, c.B)), mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                        double sv = mx == 0 ? 0 : (mx - mn) / (double)mx;   // HSV 채도
+                        if (sv < 0.35 || v < 0.25) continue;
+                        double w = sv * v;
+                        bins[(int)(c.GetHue() / 10) % 36] += w;
+                        colorful += w;
+                    }
+                if (opaque > 0 && colorful >= opaque * 0.08)
+                {
+                    int best = 0;
+                    for (int i = 1; i < 36; i++) if (bins[i] > bins[best]) best = i;
+                    h = best * 10 + 5;
+                }
+            }
+            hues[key] = h;
+            return h;
         }
 
         Image Scale(Image src)

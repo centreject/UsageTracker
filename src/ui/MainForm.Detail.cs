@@ -47,12 +47,15 @@ namespace UsageTracker.Ui
             DateTime from, to;
             PeriodRange(out from, out to);
             double[] vals; string[] axis, tips;
+            // 첫 기록 전 칸은 흐리게 ("기록이 없던 날"과 "기록을 시작하기 전"을 구분)
+            DateTime? firstRec = UsageReader.FirstRecord(dataDir);
             if (period == Period.Year)
             {
                 vals = new double[12]; axis = new string[12]; tips = new string[12];
                 foreach (var kv in daily) vals[kv.Key.Month - 1] += kv.Value;
                 for (int m = 0; m < 12; m++) { axis[m] = (m + 1) + "월"; tips[m] = from.Year + "년 " + (m + 1) + "월"; }
-                trend.SetBars(vals, axis, tips, "월별 · " + who, color);
+                int dimM = firstRec == null ? 0 : firstRec.Value.Year > from.Year ? 12 : firstRec.Value.Year < from.Year ? 0 : firstRec.Value.Month - 1;
+                trend.SetBars(vals, axis, tips, "월별 · " + who, color, dimM);
                 return;
             }
             int n = (int)(to - from).TotalDays;
@@ -66,7 +69,8 @@ namespace UsageTracker.Ui
                         : (d.Day == 1 || d.Day % 5 == 0) ? d.Day.ToString() : null;
                 tips[i] = d.ToString("M월 d일 (ddd)", ko);
             }
-            trend.SetBars(vals, axis, tips, "날짜별 · " + who, color);
+            int dimD = firstRec == null ? 0 : (int)Math.Max(0, Math.Min(n, (firstRec.Value.Date - from).TotalDays));
+            trend.SetBars(vals, axis, tips, "날짜별 · " + who, color, dimD);
         }
 
         void ShowDetail(string key)
@@ -81,9 +85,23 @@ namespace UsageTracker.Ui
             {
                 AddTitle(null, "기간 요약");
                 AddField("앱", appCount + "개" + (hiddenInPeriod.Count > 0 ? " (숨김 " + hiddenInPeriod.Count + "개 별도)" : ""));
-                AddField("앱 활성 합계", Fmt.Long(rows.Sum(r => r.Active)));
-                AddField("PC 켜짐", Fmt.Long(sum.PcOn));
-                AddField("실제 사용", Fmt.Long(sum.PcUsed));
+                AddField("앱 활성 합계", Fmt.Short(rows.Sum(r => r.Active)));   // 요약은 분 단위 (아래 상태 표시줄과 같은 정밀도)
+                AddField("PC 켜짐", Fmt.Short(sum.PcOn));
+                AddField("실제 사용", Fmt.Short(sum.PcUsed));
+                // 아무것도 고르지 않았을 때 비어 보인다는 피드백: 처음·마지막 사용 시각과 많이 쓴 앱 3개
+                if (sum.ActiveSegments.Count > 0)
+                {
+                    DateTime firstUse = sum.ActiveSegments.Min(s => s.Start), lastUse = sum.ActiveSegments.Max(s => s.End);
+                    string fmt = period == Period.Day ? "HH:mm" : "M월 d일 HH:mm";
+                    AddField("처음 사용", firstUse.ToString(fmt));
+                    AddField("마지막 사용", lastUse.ToString(fmt));
+                }
+                var top = rows.Where(r => r.Key != HiddenKey && !r.Hidden && r.Active > 0).OrderByDescending(r => r.Active).Take(3).ToList();
+                if (top.Count > 0)
+                {
+                    AddHeader("많이 쓴 앱");
+                    foreach (var r in top) AddAppRow(r.Key, Fmt.Short(r.Active));
+                }
                 AddNote("목록에서 앱을 고르면 자세한 정보와 시간대별 사용이 표시됩니다.");
             }
             else if (key == HiddenKey)
@@ -94,7 +112,6 @@ namespace UsageTracker.Ui
                 {
                     AddField("이 기간 활성", Fmt.Long(row.Active));
                     AddField("이 기간 실행", row.Running > 0 ? Fmt.Long(row.Running) : "–");
-                    AddField("비율", row.Active > 0 ? Fmt.Pct(row.Ratio) : "–");
                 }
                 AddHeader("숨긴 항목 " + hiddenInPeriod.Count + "개");
                 foreach (var k in hiddenInPeriod.OrderByDescending(k => { double v; sumKeys.Active.TryGetValue(k, out v); return v; }))
@@ -121,7 +138,6 @@ namespace UsageTracker.Ui
                 {
                     AddField("이 기간 활성", Fmt.Long(row.Active));
                     AddField("이 기간 실행", row.Running > 0 ? Fmt.Long(row.Running) : "–");
-                    AddField("비율", row.Active > 0 ? Fmt.Pct(row.Ratio) : "–");
                     // 주·월·년: 1분 이상 쓴 날 수와 가장 길게 이어서 쓴 날 수 (진행 중인 기간은 오늘까지)
                     if (period != Period.Day && !cli)
                     {
@@ -131,6 +147,9 @@ namespace UsageTracker.Ui
                         Dictionary<DateTime, double> daily;
                         sum.DailyActive.TryGetValue(key, out daily);
                         int streak;
+                        var firstRec = UsageReader.FirstRecord(dataDir);   // 기록을 시작하기 전 날은 세지 않는다
+                        if (firstRec != null && firstRec.Value.Date > pFrom) pFrom = firstRec.Value.Date;
+                        if (pFrom > end) pFrom = end;
                         int days = UsageReader.DaysUsed(daily, pFrom, end, 60, out streak);
                         AddField("사용한 날", days + "일 (" + (int)Math.Round((end - pFrom).TotalDays) + "일 중)");
                         if (days > 1) AddField("최장 연속", streak + "일");
@@ -170,7 +189,9 @@ namespace UsageTracker.Ui
                     string path = PathOf(key);
                     if (!string.IsNullOrEmpty(path))
                     {
-                        AddField("실행 파일", path);
+                        // 긴 경로가 단어 중간에서 끊기고 아래가 잘린다는 피드백: 파일 이름만, 전체 경로는 마우스를 올리면
+                        var v = AddField("실행 파일", Path.GetFileName(path));
+                        detailTip.SetToolTip(v, path);
                         if (File.Exists(path))
                         {
                             var link = new LinkLabel { Text = "파일 위치 열기", AutoSize = true, Margin = new Padding(0, 2, 0, 8), LinkColor = theme.Accent };
@@ -202,11 +223,28 @@ namespace UsageTracker.Ui
             AddRow(panel, null);
         }
 
-        void AddField(string name, string value)
+        readonly ToolTip detailTip = new ToolTip { AutoPopDelay = 15000 };
+
+        /// <summary>아이콘 + 앱 이름 | 값. 누르면 목록에서 그 앱을 고른다.</summary>
+        void AddAppRow(string key, string value)
+        {
+            int ico = ScalePx(16);
+            var left = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 12, 2), Cursor = Cursors.Hand };
+            left.Controls.Add(new PictureBox { Image = icons.Get(key, PathOf(key)), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(ico, ico), Margin = new Padding(0, 1, 6, 0), Cursor = Cursors.Hand });
+            left.Controls.Add(new Label { Text = NameOf(key), AutoSize = true, ForeColor = theme.Text, Margin = new Padding(0, 1, 0, 0), MaximumSize = new Size(ScalePx(150), 0), Cursor = Cursors.Hand });
+            // 값도 같은 줄에 넣고 두 칸을 걸쳐 놓는다 (긴 앱 이름이 왼쪽 칸을 넓혀 다른 줄의 값이 접히지 않게)
+            left.Controls.Add(new Label { Text = value, AutoSize = true, ForeColor = theme.Subtle, Margin = new Padding(8, 1, 0, 0), Cursor = Cursors.Hand });
+            foreach (Control c in left.Controls) c.Click += (s, e) => SelectKey(key);
+            left.Click += (s, e) => SelectKey(key);
+            AddRow(left, null);
+        }
+
+        Label AddField(string name, string value)
         {
             var l = new Label { Text = name, AutoSize = true, ForeColor = theme.Subtle, Margin = new Padding(0, 3, 12, 3) };
             var v = new Label { Text = value, AutoSize = true, ForeColor = theme.Text, Margin = new Padding(0, 3, 0, 3), MaximumSize = new Size(ScalePx(200), 0) };
             AddRow(l, v);
+            return v;
         }
 
         void AddHeader(string text)

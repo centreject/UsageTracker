@@ -268,6 +268,22 @@ namespace UsageTracker
             return best;
         }
 
+        /// <summary>가장 처음 기록된 구간의 시작 시각 (가장 오래된 월 파일에서). 기록이 없으면 null.</summary>
+        public static DateTime? FirstRecord(string dir)
+        {
+            var fm = FirstMonth(dir);
+            if (fm == null) return null;
+            for (var m = fm.Value; m <= DateTime.Today; m = m.AddMonths(1))
+            {
+                var pf = Parse(SessionFormat.FileFor(dir, m));
+                if (pf == null || pf.Records.Count == 0) continue;
+                DateTime best = DateTime.MaxValue;
+                foreach (var r in pf.Records) if (r.Start < best) best = r.Start;
+                return best;
+            }
+            return null;
+        }
+
         /// <summary>
         /// 앱(묶음이면 여러 ID)의 [from, to) 활성(kind='A') 또는 실행(kind='R') 시간(초). 겹치는 구간은 한 번만 센다.
         /// 통계 창 상세 패널의 "전체"·"최근 2주"용.

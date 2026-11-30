@@ -23,6 +23,18 @@ namespace UsageTracker.Ui
         string lastTip;
         public Theme Theme = Theme.Light();
         public Func<string, Color> ColorOf = k => Color.Gray;
+        /// <summary>앱 아이콘 (구간 안에 그린다). 없으면 색만.</summary>
+        public Func<string, Image> IconOf;
+
+        static void DrawFaded(Graphics g, Image img, float x, float y, int size)
+        {
+            using (var attr = new System.Drawing.Imaging.ImageAttributes())
+            {
+                var m = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.3f };   // 고른 앱이 아니면 아이콘도 흐리게
+                attr.SetColorMatrix(m);
+                g.DrawImage(img, new Rectangle((int)x, (int)y, size, size), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, attr);
+            }
+        }
         public string Selected;
         public event Action<string> SegmentClicked;
 
@@ -154,16 +166,27 @@ namespace UsageTracker.Ui
                 if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
                     c = Color.FromArgb(55, c);
                 using (var b = new SolidBrush(c)) g.FillRectangle(b, x1, BarTop + S(2), x2 - x1, BarH - S(4));
+                // 칸이 넉넉하면 앱 아이콘을 가운데에: 색만으로는 어떤 앱인지 알기 어렵다는 피드백
+                int ico = S(16);
+                var img = IconOf == null ? null : IconOf(s.AppId);
+                if (img != null && x2 - x1 >= ico + S(8))
+                {
+                    float ix = (x1 + x2 - ico) / 2, iy = BarTop + (BarH - ico) / 2f;
+                    if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
+                        DrawFaded(g, img, ix, iy, ico);
+                    else g.DrawImage(img, ix, iy, ico, ico);
+                }
             }
             g.Restore(state);
 
-            // 범례: 이 날 활성 시간 상위 6개 앱. 오른쪽에 조작 안내.
+            // 범례: 이 날 많이 쓴 앱부터 자리가 되는 만큼. 조작 안내는 마우스를 올렸을 때만 오른쪽에 (범례로 보이지 않게).
             float lx = PadX, ly = BarTop + BarH + AxisH + S(2);
             using (var tb = new SolidBrush(Theme.Subtle))
             {
-                string hint = topLegend.Count == 0 ? "" : userZoomed ? "두 번 클릭하면 원래대로" : "휠로 확대 · 끌어서 이동 · 아래 막대를 눌러도 됩니다";
+                string hint = topLegend.Count == 0 || !(hover || userZoomed) ? ""
+                    : userZoomed ? "두 번 클릭하면 원래대로" : "마우스 휠로 확대 · 끌어서 이동 · 아래 시간대 막대를 누르면 그 1시간으로";
                 float hintW = hint.Length == 0 ? 0 : g.MeasureString(hint, Font).Width + S(12);
-                for (int i = 0; i < topLegend.Count && i < 6; i++)
+                for (int i = 0; i < topLegend.Count; i++)
                 {
                     string label = nameOf(topLegend[i].Key);
                     var sz = g.MeasureString(label, Font);
@@ -256,7 +279,11 @@ namespace UsageTracker.Ui
             Cursor = s == null ? Cursors.Default : Cursors.Hand;
         }
 
-        protected override void OnMouseLeave(EventArgs e) { lastTip = null; tip.Hide(this); }
+        protected override void OnMouseLeave(EventArgs e) { lastTip = null; tip.Hide(this); hover = false; Invalidate(); }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+
+        bool hover;   // 조작 안내는 마우스를 올렸을 때만 (평소에는 범례 자리를 넓게)
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
@@ -298,6 +325,8 @@ namespace UsageTracker.Ui
         public Theme Theme = Theme.Light();
         public Color BarColor = Color.Empty;
         public string Caption = "";
+        /// <summary>이 번호 앞의 칸은 첫 기록 전 (흐리게). 0 이하면 없음.</summary>
+        public int DimBefore;
 
         float k;
         int PadR, PadT, PadB;
@@ -312,7 +341,7 @@ namespace UsageTracker.Ui
         void Rescale()
         {
             k = DeviceDpi / 96f;
-            PadR = S(12); PadT = S(26); PadB = S(20);
+            PadR = S(12); PadT = S(34); PadB = S(20);   // 위: 제목 줄 아래에 세로축 맨 위 글자
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -347,9 +376,10 @@ namespace UsageTracker.Ui
         }
 
         /// <summary>임의 막대: 값, 아래 축 이름(null이면 생략), 툴팁 제목.</summary>
-        public void SetBars(double[] vals, string[] axis, string[] tips, string caption, Color color)
+        public void SetBars(double[] vals, string[] axis, string[] tips, string caption, Color color, int dimBefore = 0)
         {
             values = vals; axisLabels = axis; tipLabels = tips;
+            DimBefore = dimBefore;
             Caption = caption;
             BarColor = color;
             lastHour = -1;
@@ -385,13 +415,25 @@ namespace UsageTracker.Ui
             double top = NiceMax(Math.Max(max, 1), out step);
             float widest = 0;
             for (double v = 0; v <= top + 0.1; v += step) widest = Math.Max(widest, g.MeasureString(AxisLabel(v), Font).Width);
-            PadL = (int)Math.Ceiling(widest) + S(10);
+            PadL = (int)Math.Ceiling(widest) + S(16);   // 세로축 글자가 왼쪽 끝에 붙지 않게
             var plot = Plot;
             if (plot.Width <= 0 || plot.Height <= 0 || values.Length == 0) return;
 
-            using (var tb = new SolidBrush(Theme.Text))
+            // 제목: 세로축 맨 위 글자와 겹치지 않게 위쪽에 따로 (GDI로 그려 굵은 글씨 자간이 벌어지지 않게)
             using (var bold = new Font(Font, FontStyle.Bold))
-                g.DrawString(Caption, bold, tb, PadL - S(4), S(4));
+                TextRenderer.DrawText(g, Caption, bold, new Point(PadL - S(4), S(2)), Theme.Text, TextFormatFlags.NoPrefix);
+
+            // 첫 기록 전 칸: 기록이 없던 날인지 기록을 시작하기 전인지 구분되게 흐린 바탕과 "기록 전"
+            if (DimBefore > 0 && values.Length > 0)
+            {
+                float dw = plot.Width / values.Length * Math.Min(DimBefore, values.Length);
+                using (var dim = new SolidBrush(Color.FromArgb(Theme.Dark ? 70 : 110, Theme.Track)))
+                    g.FillRectangle(dim, plot.Left, plot.Top, dw, plot.Height);
+                var tsz = TextRenderer.MeasureText("기록 전", Font);
+                if (dw >= tsz.Width + S(8))
+                    TextRenderer.DrawText(g, "기록 전", Font, new Rectangle((int)plot.Left, (int)plot.Top, (int)dw, (int)plot.Height), Theme.Subtle,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
 
             // 옅은 가로 눈금선
             using (var grid = new Pen(Theme.Grid))
@@ -464,7 +506,7 @@ namespace UsageTracker.Ui
             {
                 lastHour = h;
                 if (h < 0) tip.Hide(this);
-                else tip.Show((tipLabels != null && h < tipLabels.Length ? tipLabels[h] : "") + "\n" + Fmt.Long(values[h]), this, e.X + 12, e.Y + 16);
+                else tip.Show((tipLabels != null && h < tipLabels.Length ? tipLabels[h] : "") + "\n" + (h < DimBefore ? "기록 전" : Fmt.Long(values[h])), this, e.X + 12, e.Y + 16);
                 Invalidate();
             }
             Cursor = BarsClickable && h >= 0 ? Cursors.Hand : Cursors.Default;

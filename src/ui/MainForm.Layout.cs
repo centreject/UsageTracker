@@ -27,7 +27,7 @@ namespace UsageTracker.Ui
             Controls.Add(root);
 
             // 1. 기간 탭과 이동
-            var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 6) };
+            var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 3, Margin = new Padding(0, 0, 0, 6) };
             var filterBar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0), Dock = DockStyle.Fill };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -64,6 +64,7 @@ namespace UsageTracker.Ui
             favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; Populate(SelectedKeys()); OnSelection(); };
             filterBar.Controls.Add(favOnlyBox);
             searchBox.Width = ScalePx(200);
+            searchBox.BorderStyle = BorderStyle.FixedSingle;   // 굵은 입체 테두리가 다크에서 튀지 않게
             searchBox.Margin = new Padding(0, 4, 0, 0);
             searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); Populate(SelectedKeys()); OnSelection(); };
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { searchBox.Clear(); e.Handled = e.SuppressKeyPress = true; } };
@@ -99,6 +100,27 @@ namespace UsageTracker.Ui
             todayBtn.Click += (s, e) => { anchor = DateTime.Today; RefreshData(); };
             nav.Controls.AddRange(new Control[] { prevBtn, periodLabel, nextBtn, todayBtn, settingsBtn });
             top.Controls.Add(nav, 1, 0);
+
+            // 셋째 줄: 기록 프로그램이 꺼져 있을 때만 경고 띠
+            warnBand.AutoSize = true;
+            warnBand.WrapContents = false;
+            warnBand.Dock = DockStyle.Fill;
+            warnBand.Padding = new Padding(10, 4, 10, 4);
+            warnBand.Margin = new Padding(0, 8, 0, 0);
+            warnBand.Visible = false;
+            warnBand.Controls.Add(new Label
+            {
+                Text = "⚠  기록 프로그램이 꺼져 있어 지금은 사용 시간이 기록되지 않습니다.",
+                AutoSize = true, Tag = "warn", Margin = new Padding(0, ScalePx(7), 12, 0)
+            });
+            warnStart.Text = "기록 시작";
+            warnStart.AutoSize = true;
+            warnStart.MinimumSize = new Size(ScalePx(80), ScalePx(28));
+            warnStart.Cursor = Cursors.Hand;
+            warnStart.Click += (s, e) => StartRecorder();
+            warnBand.Controls.Add(warnStart);
+            top.Controls.Add(warnBand, 0, 2);
+            top.SetColumnSpan(warnBand, 2);
             root.Controls.Add(top, 0, 0);
 
             // 2. 타임라인
@@ -108,6 +130,7 @@ namespace UsageTracker.Ui
             timeline.SegmentClicked += SelectKey;
             hourly.BarClicked += h => { if (period == Period.Day) timeline.ShowRange(anchor.Date.AddHours(h), anchor.Date.AddHours(h + 1)); };
             timeline.ColorOf = ColorOf;
+            timeline.IconOf = k => k == HiddenKey ? null : icons.Get(k, PathOf(k));
             root.Controls.Add(timeline, 0, 1);
 
             // 3. 목록 + 상세
@@ -150,6 +173,7 @@ namespace UsageTracker.Ui
                 if (IsOnStar(hit.Item, e.X)) ToggleFavorite(new List<string> { ((Row)hit.Item.Tag).Key });
             };
             list.SmallImageList = images;
+            new ListFiller(list, () => theme.Back);   // 마지막 줄 아래로 열 구분선이 내려가지 않게
             list.BackColor = theme.Back;
             list.ForeColor = theme.Text;
             // 열 너비는 픽셀이라 배율에 맞춰 키운다 (정렬 화살표가 굵은 글씨로 붙어도 잘리지 않게)
@@ -159,6 +183,15 @@ namespace UsageTracker.Ui
             list.Columns.Add("실행 시간", (int)(110 * colK), HorizontalAlignment.Right);
             list.Columns.Add("비율", (int)(150 * colK), HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
             list.ColumnClick += (s, e) => SortBy(e.Column);
+            // 머리글에 마우스를 올리면 열의 뜻 (활성·실행 시간 차이와 "–"의 뜻)
+            var headerTips = new HeaderTips(list, new[]
+            {
+                "두 번 누르면 이름 바꾸기, 이름 앞 ☆ 자리를 누르면 즐겨찾기",
+                "활성 시간: 앱 창을 맨 앞에 두고 실제로 쓴 시간입니다.\n입력이 없으면(자리 비움) 세지 않지만, 소리가 나거나 전체 화면이면 셉니다.",
+                "실행 시간: 앱 창이 열려 있거나 소리를 내던 시간입니다. 자리 비움 중에도 셉니다.\n'–'는 실행 시간을 세지 않는 항목입니다 (Windows 탐색기·바탕화면은 늘 켜져 있어 활성 시간만 셉니다).",
+                "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
+            });
+            FormClosed += (s, e) => headerTips.Dispose();
             list.SelectedIndexChanged += (s, e) => OnSelection();
             list.Resize += (s, e) => FitNameColumn();
             split.Panel1.Controls.Add(list);
@@ -264,9 +297,12 @@ namespace UsageTracker.Ui
             var row = (Row)e.Item.Tag;
             Color back = theme.Back;
             if (e.Item.Selected)
-                back = theme.Dark ? Color.FromArgb(list.Focused ? 0x1f : 0x2c, list.Focused ? 0x40 : 0x2c, list.Focused ? 0x68 : 0x2c)
-                                  : (list.Focused ? Color.FromArgb(0xdd, 0xea, 0xfb) : Color.FromArgb(0xec, 0xeb, 0xe6));
+                back = theme.Dark ? Color.FromArgb(list.Focused ? 0x24 : 0x33, list.Focused ? 0x4a : 0x33, list.Focused ? 0x7a : 0x31)
+                                  : (list.Focused ? Color.FromArgb(0xcc, 0xe0, 0xfa) : Color.FromArgb(0xe3, 0xe2, 0xdc));
             using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
+            // 선택한 줄은 왼쪽에 강조색 띠도 (배경색만으로는 약하다는 피드백)
+            if (e.Item.Selected && e.ColumnIndex == 0)
+                using (var b = new SolidBrush(theme.Accent)) e.Graphics.FillRectangle(b, e.Bounds.X, e.Bounds.Y, ScalePx(3), e.Bounds.Height);
 
             var r = e.Bounds;
             Color fore = row.Hidden ? theme.Subtle : theme.Text;
@@ -296,7 +332,7 @@ namespace UsageTracker.Ui
         double maxRatio;
         int ratioTextWidth;
 
-        /// <summary>비율 칸 왼쪽에 강조색 막대를 그린다 (가장 많이 쓴 앱이 꽉 찬 길이). 오른쪽은 숫자 자리.</summary>
+        /// <summary>비율 칸 왼쪽에 앱 색 막대를 그린다 (가장 많이 쓴 앱이 꽉 찬 길이). 오른쪽은 숫자 자리.</summary>
         void DrawRatioBar(Graphics g, Rectangle cell, Row row)
         {
             if (row.Ratio <= 0 || maxRatio <= 0) return;
@@ -308,8 +344,7 @@ namespace UsageTracker.Ui
             int y = cell.Y + (cell.Height - h) / 2;
             using (var track = new SolidBrush(theme.Track)) g.FillRectangle(track, left, y, full, h);
             int w = Math.Max(1, (int)Math.Round(full * row.Ratio / maxRatio));
-            // 막대는 얼마나 썼는지만 보여 준다: 앱 색(그래프·타임라인용 팔레트)은 아이콘 색과 달라 헷갈리므로 한 가지 색으로
-            Color c = row.Hidden ? theme.Subtle : theme.Accent;
+            Color c = row.Hidden ? theme.Subtle : ColorOf(row.Key);   // 타임라인·그래프와 같은 앱 색
             using (var bar = new SolidBrush(c)) g.FillRectangle(bar, left, y, w, h);
         }
     }

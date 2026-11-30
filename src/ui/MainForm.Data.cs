@@ -106,9 +106,57 @@ namespace UsageTracker.Ui
             return key == HiddenKey ? "숨긴 앱 (" + hiddenInPeriod.Count + "개)" : catalog.DisplayName(key);
         }
 
+        /// <summary>
+        /// 앱 색: 아이콘의 주된 색에 가장 가까운 팔레트 색 (노란 아이콘이면 노랑). 날짜·기간이 바뀌어도 같은 앱은 같은 색.
+        /// 아이콘이 무채색이면 예전처럼 앱마다 정한 색. 아이콘 색이 같은 앱끼리는 색이 겹칠 수 있어 타임라인에 아이콘을 함께 그린다.
+        /// </summary>
         Color ColorOf(string key)
         {
-            return key == HiddenKey ? theme.Subtle : theme.SlotColor(catalog.SlotOf(key));
+            if (key == HiddenKey) return theme.Subtle;
+            if (AppCatalog.IsGroup(key))
+            {
+                // 묶음은 가장 먼저 기록된 앱의 색
+                string first = null; int best = int.MaxValue;
+                foreach (var m in catalog.Members(key)) { int s = catalog.SlotOf(m); if (s < best) { best = s; first = m; } }
+                if (first != null) key = first;
+            }
+            int idx;
+            if (colorIndex == null) BuildColorIndex();
+            return colorIndex.TryGetValue(key, out idx) ? theme.Palette[idx] : theme.SlotColor(catalog.SlotOf(key));
+        }
+
+        // 팔레트 번호만 기억한다 (다크·라이트 테마가 바뀌어도 같은 번호의 색). 앱 목록(appinfo)이 다시 읽히면 새로 정한다.
+        Dictionary<string, int> colorIndex;
+
+        /// <summary>
+        /// 앱마다 고정 색을 정한다. 처음 기록된 순서대로, 아직 덜 쓰인 팔레트 색 중 아이콘의 주된 색에 가장 가까운 것을 준다.
+        /// 그래서 먼저 기록된 앱들끼리는 색이 겹치지 않고(팔레트 8색), 노란 아이콘은 되도록 노랑을 받는다.
+        /// 순서가 기록 순서라 날짜·기간이 바뀌어도 같은 앱은 같은 색. 무채색 아이콘은 가장 덜 쓰인 색을 차례로.
+        /// </summary>
+        void BuildColorIndex()
+        {
+            colorIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var palette = theme.Palette;
+            var uses = new int[palette.Length];
+            foreach (var id in catalog.Info.Keys.OrderBy(k => catalog.SlotOf(k)))
+            {
+                double hue = icons.DominantHue(id, PathOf(id));
+                int least = uses.Min(), best = -1; double bestD = double.MaxValue;
+                for (int i = 0; i < palette.Length; i++)
+                {
+                    if (uses[i] != least) continue;
+                    double d = double.IsNaN(hue) ? i : HueDistance(hue, palette[i].GetHue());
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+                uses[best]++;
+                colorIndex[id] = best;
+            }
+        }
+
+        static double HueDistance(double a, double b)
+        {
+            double d = Math.Abs(a - b) % 360;
+            return d > 180 ? 360 - d : d;
         }
 
         /// <summary>선택에 "숨긴 앱" 줄이 있으면 그 안의 숨긴 항목들로 펼친다.</summary>
@@ -134,6 +182,7 @@ namespace UsageTracker.Ui
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             catalog = new AppCatalog(dataDir);
+            colorIndex = null;   // 새 앱이 기록됐을 수 있으니 색 배정을 다시 (기록 순서 기준이라 기존 앱 색은 그대로)
             excludedIds = new HashSet<string>(new Settings(dataDir).Exclude, StringComparer.OrdinalIgnoreCase);
             List<RawSeg> segs;
             bool readFailed = false;
@@ -172,6 +221,8 @@ namespace UsageTracker.Ui
             bool isDay = period == Period.Day;
             timeline.Visible = isDay;
             hourly.BarsClickable = isDay;   // 일 보기: 시간대 막대를 누르면 위 타임라인을 그 1시간으로 확대
+            // 일 보기는 위 타임라인이 이미 자세하므로 시간대 그래프를 낮게 (목록 자리를 넓게)
+            if (rootLayout != null && rootLayout.RowStyles.Count > 3) rootLayout.RowStyles[3].Height = ScalePx(isDay ? 130 : 200);
             if (isDay) timeline.SetData(from, sum.ActiveSegments, NameOf);
 
             appCount = keys.Count - (keys.Contains(HiddenKey) ? 1 : 0) - (showHidden ? hiddenInPeriod.Count : 0);   // 숨기지 않은 앱 수
@@ -179,8 +230,9 @@ namespace UsageTracker.Ui
                 + "   ·   앱 활성 합계 " + Fmt.Short(total) + "   ·   앱 " + appCount + "개"
                 + (hiddenInPeriod.Count > 0 ? "   ·   숨김 " + hiddenInPeriod.Count + "개" : "");
             if (!readFailed)
-                status.Text = recorderAlive ? "기록 중 · " + now.ToString("HH:mm") + " 기준" : "기록 프로그램이 꺼져 있습니다";
-            startLink.Visible = !recorderAlive;
+                status.Text = recorderAlive ? "● 기록 중 · " + now.ToString("HH:mm") + " 기준" : "○ 기록 꺼짐";
+            warnBand.Visible = !recorderAlive;   // 꺼져 있으면 위쪽 경고 띠에 [기록 시작]
+            startLink.Visible = false;
             int errors = TodayErrorCount();
             errorLink.Visible = errors > 0;
             errorLink.Text = "오류 " + errors + "건";
