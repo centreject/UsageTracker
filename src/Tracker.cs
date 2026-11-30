@@ -51,6 +51,22 @@ namespace UsageTracker
         /// <summary>자리 비움 판정을 짧게 다시 봐야 하는 상태 (자리 비움, 또는 다른 모니터 시청 중).</summary>
         public bool NeedsIdlePoll { get { return idle || watchApp != null; } }
 
+        /// <summary>
+        /// 맨 앞 창이 앱으로 잡히지 않아(작업 표시줄, 이미 닫힌 창 등) 활성 구간이 없는 동안 true.
+        /// 창 바뀜 알림이 늦게 오거나 빠지면 실제 앱이 맨 앞에 있어도 다음 알림까지 비어 있으므로 짧게 다시 확인한다.
+        /// </summary>
+        public bool NeedsForegroundPoll { get { return started && fgApp == null && watchApp == null && ActiveAllowed; } }
+
+        /// <summary>맨 앞 창이 바뀌었으면 반영한다 (같은 창이면 아무것도 하지 않음). 바뀌었으면 true.</summary>
+        public bool PollForeground()
+        {
+            if (!NeedsForegroundPoll) return false;
+            IntPtr h = env.Foreground();
+            if (h == fgHwnd) return false;
+            OnForeground(h);
+            return true;
+        }
+
         /// <summary>기록하지 않을 앱. 바꾸면 열린 구간을 바로 닫는다.</summary>
         public void SetExcluded(IEnumerable<string> ids)
         {

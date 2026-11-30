@@ -27,8 +27,10 @@ namespace UsageTracker
             public long Ts() { return (long)(T * Stopwatch.Frequency); }
             public DateTime Now() { return Base.AddSeconds(T + WallOffset); }
             public uint IdleMs() { return (uint)Math.Max(0, (T - LastInputT) * 1000); }
-            public IntPtr Foreground() { return (IntPtr)1; }
-            public string AppOf(IntPtr hwnd) { return Fg; }
+            public IntPtr FgHwnd = (IntPtr)1;    // 지금 맨 앞 창 (창 바뀜 알림 지연 시험)
+            public Dictionary<IntPtr, string> Windows = new Dictionary<IntPtr, string>();   // 창별 앱 (없으면 Fg)
+            public IntPtr Foreground() { return FgHwnd; }
+            public string AppOf(IntPtr hwnd) { string id; return Windows.TryGetValue(hwnd, out id) ? id : Fg; }
             public bool IsFullscreen(IntPtr hwnd) { return Full; }
             public HashSet<string> AudioApps() { return new HashSet<string>(Audio, StringComparer.OrdinalIgnoreCase); }
             public HashSet<string> VisibleApps() { return new HashSet<string>(Visible, StringComparer.OrdinalIgnoreCase); }
@@ -98,7 +100,8 @@ namespace UsageTracker
                 { "T45 보조 모니터 시청 일시정지·자정 경계 하한", T45_WatchBoundaryFloor },
                 { "T46 업데이트 교체 복구·오류 링크 테마 색", T46_ReplaceRollbackAndTheme },
                 { "T47 앱 카드: 전체·최근 기간 시간, 사용한 날·최장 연속", T47_AppCard },
-                { "T48 체크 상자 너비·자정 시각 표기·기준 팔레트·첫 기록 캐시", T48_UiPolishAndCheckBox },
+                { "T48 늦은 창 바뀜 알림: 지금 맨 앞 창 다시 확인", T48_StaleForeground },
+                { "T49 체크 상자 너비·자정 시각 표기·기준 팔레트·첫 기록 캐시", T49_UiPolishAndCheckBox },
             };
             foreach (var kv in tests)
             {

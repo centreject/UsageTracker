@@ -241,7 +241,7 @@ namespace UsageTracker
             }
         }
 
-        static void T48_UiPolishAndCheckBox()
+        static void T49_UiPolishAndCheckBox()
         {
             using (var cb = new Ui.Themer.ThemedCheckBox { Text = "숨긴 항목 보기", AutoSize = true, Font = System.Drawing.SystemFonts.MessageBoxFont })
             {

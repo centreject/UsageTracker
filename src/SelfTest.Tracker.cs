@@ -468,6 +468,38 @@ namespace UsageTracker
             Near("재개 후에는 맨 앞 앱(a.exe) 기록", 160, Get(s2.Active, "a.exe"));
         }
 
+        static void T48_StaleForeground()
+        {
+            // 캡처 화면(창 2)이 닫힌 뒤 늦게 온 알림으로 앱이 비었는데, 실제 맨 앞은 b.exe(창 3)인 경우
+            var env = NewEnv(); string dir = NewDir();
+            env.Windows[(IntPtr)2] = null;
+            env.Windows[(IntPtr)3] = "b.exe";
+            var t = NewTracker(env, dir);
+            True("앱이 잡혀 있으면 다시 확인 안 함", !t.NeedsForegroundPoll);
+            env.At(30); env.FgHwnd = (IntPtr)3; t.OnForeground((IntPtr)2);
+            True("앱 없음 → 다시 확인 필요", t.NeedsForegroundPoll);
+            env.At(31); True("다시 확인에서 b.exe로 전환", t.PollForeground());
+            True("전환 뒤 다시 확인 끝", !t.NeedsForegroundPoll);
+
+            // 작업 표시줄(창 4)이 계속 맨 앞이면 같은 창이라 아무것도 바꾸지 않음
+            env.Windows[(IntPtr)4] = null;
+            env.At(60); env.FgHwnd = (IntPtr)4; t.OnForeground((IntPtr)4);
+            env.At(61); True("같은 창이면 변화 없음", !t.PollForeground());
+            True("일시정지 중에는 다시 확인 안 함", PauseStopsPoll(t, env));
+            env.At(90); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("a.exe 0-30초", 30, Get(s.Active, "a.exe"));
+            Near("b.exe 31-60초 (빈 시간 1초)", 29, Get(s.Active, "b.exe"));
+        }
+
+        static bool PauseStopsPoll(Tracker t, FakeEnv env)
+        {
+            t.SetPause(-1);
+            bool stopped = !t.NeedsForegroundPoll;
+            t.SetPause(0);
+            return stopped && t.NeedsForegroundPoll;
+        }
+
         static void T45_WatchBoundaryFloor()
         {
             // 1) 일시정지 자동 재개 직후 active가 비어 있을 때(작업 표시줄·제외 앱), 보조 모니터 시청이 일시정지 구간으로 되감기지 않아야 한다
