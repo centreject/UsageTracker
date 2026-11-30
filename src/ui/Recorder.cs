@@ -14,6 +14,12 @@ namespace UsageTracker.Ui
             return Send(Tray.CmdFlush);
         }
 
+        /// <summary>같은 데이터 폴더의 기록 모드가 실행 중인지 (저장 요청 없이 창만 찾는다).</summary>
+        public static bool IsRunning()
+        {
+            return RecorderLink.Find(DataDir) != IntPtr.Zero;
+        }
+
         /// <summary>기록 모드에 메뉴 명령을 보낸다. 기록 모드가 실행 중이고 응답하면 true.</summary>
         public static bool Send(int cmd)
         {
