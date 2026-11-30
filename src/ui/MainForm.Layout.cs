@@ -296,7 +296,7 @@ namespace UsageTracker.Ui
         double maxRatio;
         int ratioTextWidth;
 
-        /// <summary>비율 칸 왼쪽에 앱 색 막대를 그린다 (가장 많이 쓴 앱이 꽉 찬 길이). 오른쪽은 숫자 자리.</summary>
+        /// <summary>비율 칸 왼쪽에 강조색 막대를 그린다 (가장 많이 쓴 앱이 꽉 찬 길이). 오른쪽은 숫자 자리.</summary>
         void DrawRatioBar(Graphics g, Rectangle cell, Row row)
         {
             if (row.Ratio <= 0 || maxRatio <= 0) return;
@@ -308,7 +308,8 @@ namespace UsageTracker.Ui
             int y = cell.Y + (cell.Height - h) / 2;
             using (var track = new SolidBrush(theme.Track)) g.FillRectangle(track, left, y, full, h);
             int w = Math.Max(1, (int)Math.Round(full * row.Ratio / maxRatio));
-            Color c = row.Hidden ? theme.Subtle : ColorOf(row.Key);
+            // 막대는 얼마나 썼는지만 보여 준다: 앱 색(그래프·타임라인용 팔레트)은 아이콘 색과 달라 헷갈리므로 한 가지 색으로
+            Color c = row.Hidden ? theme.Subtle : theme.Accent;
             using (var bar = new SolidBrush(c)) g.FillRectangle(bar, left, y, w, h);
         }
     }
