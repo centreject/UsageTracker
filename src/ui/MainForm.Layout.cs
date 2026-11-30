@@ -186,7 +186,7 @@ namespace UsageTracker.Ui
             // 머리글에 마우스를 올리면 열의 뜻 (활성·실행 시간 차이와 "–"의 뜻)
             var headerTips = new HeaderTips(list, new[]
             {
-                "두 번 누르면 이름 바꾸기, 이름 앞 ☆ 자리를 누르면 즐겨찾기",
+                "두 번 누르면 이름을 바꿀 수 있고, 아이콘 오른쪽 별 자리를 누르면 즐겨찾기에 넣거나 뺍니다.",
                 "활성 시간: 앱 창을 맨 앞에 두고 실제로 쓴 시간입니다.\n입력이 없으면(자리 비움) 세지 않지만, 소리가 나거나 전체 화면이면 셉니다.",
                 "실행 시간: 앱 창이 열려 있거나 소리를 내던 시간입니다. 자리 비움 중에도 셉니다.\n'–'는 실행 시간을 세지 않는 항목입니다 (Windows 탐색기·바탕화면은 늘 켜져 있어 활성 시간만 셉니다).",
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
@@ -225,9 +225,8 @@ namespace UsageTracker.Ui
             root.Controls.Add(charts, 0, 3);
 
             // 5. 요약
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, Margin = Padding.Empty };
+            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = Padding.Empty };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             // 오늘 생긴 오류(기록 모드·화면 모드 모두)가 있으면 표시, 누르면 로그를 연다
@@ -239,21 +238,14 @@ namespace UsageTracker.Ui
             {
                 try { Process.Start("notepad.exe", "\"" + Path.Combine(dataDir, "error.log") + "\""); } catch { }
             };
-            bottom.Controls.Add(errorLink, 3, 0);
             summary.AutoSize = true;
             summary.Margin = new Padding(0, 4, 0, 0);
             status.AutoSize = true;
             status.Tag = "subtle";
             status.Margin = new Padding(0, 4, 0, 0);
-            // 시작 메뉴에서 열었는데 기록 프로그램이 꺼져 있으면 여기서 켤 수 있게
-            startLink.Text = "기록 시작";
-            startLink.AutoSize = true;
-            startLink.Visible = false;
-            startLink.Margin = new Padding(8, 4, 0, 0);
-            startLink.LinkClicked += (s, e) => StartRecorder();
             bottom.Controls.Add(summary, 0, 0);
             bottom.Controls.Add(status, 1, 0);
-            bottom.Controls.Add(startLink, 2, 0);
+            bottom.Controls.Add(errorLink, 2, 0);
             root.Controls.Add(bottom, 0, 4);
         }
 

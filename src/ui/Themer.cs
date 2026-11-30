@@ -125,6 +125,15 @@ namespace UsageTracker.Ui
             protected override void OnCheckedChanged(EventArgs e) { base.OnCheckedChanged(e); Invalidate(); }
             protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
 
+            public override Size GetPreferredSize(Size proposedSize)
+            {
+                double k = DeviceDpi / 96.0;
+                int box = (int)Math.Round(14 * k), gap = (int)Math.Round(6 * k);
+                var text = TextRenderer.MeasureText(Text ?? "", Font, new Size(int.MaxValue, int.MaxValue),
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                return new Size(box + gap + text.Width + (int)Math.Round(4 * k), Math.Max(box + 2, text.Height + 2));
+            }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 if (theme == null) { base.OnPaint(e); return; }

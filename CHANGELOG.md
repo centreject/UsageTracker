@@ -5,6 +5,18 @@
 
 ## [미출시]
 
+### 수정
+- 통계 창 상세 패널을 다시 그릴 때 `foreach` 중 `Dispose()`로 자식 컨트롤 절반이 해제되지 않던 누수 수정 및 `detailTip.RemoveAll()` 정리 추가
+- 다크·라이트 테마 체크 상자(`ThemedCheckBox`)의 `GetPreferredSize`를 재정의해 `AutoSize`에서 오른쪽 끝 글자가 잘리지 않도록 수정
+- 첫 기록 이전 기간의 그래프에서 `"기록 전"`과 `"이 기간에는 활성 시간이 없습니다"` 문구가 겹치던 문제, 타임라인 확대 시 경계에 걸친 구간의 아이콘이 화면 밖 중앙에 그려져 사라지던 문제 수정
+- 상세 패널 `"파일 위치 열기"` 링크의 클릭·방문 색(`ActiveLinkColor`·`VisitedLinkColor`) 지정, 일 보기 자정 종료 시 마지막 사용 시각 `"24:00"` 표기
+- `HeaderTips`의 `HandleDestroyed` 해제 추가, 목록 첫 열 툴팁 문구를 합니다체와 실제 화면에 맞게 정리
+
+### 개선
+- 앱 색 배정(`BuildColorIndex`)을 고정 기준 팔레트로 통일해 테마 전환 시 슬롯이 바뀌지 않게 하고, 새 앱이 없을 때 중복 재계산 생략 및 `DominantHue` 불필요 계산 제거
+- `FirstMonth`·`FirstRecord`를 `RefreshData()`당 한 번만 읽어 행 선택마다 `Directory.GetFiles`를 반복하지 않도록 개선, 미사용 `startLink` 컨트롤 제거
+- `tools/ui-day-shot.ps1`·`tools/ui-shots.ps1`에 `try/finally` 정리와 창/단추 핸들 검사 추가, 자체 시험 T49 추가
+
 ## [0.9.9] - 2026-11-30
 
 ### 수정

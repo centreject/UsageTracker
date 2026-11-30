@@ -269,9 +269,9 @@ namespace UsageTracker
         }
 
         /// <summary>가장 처음 기록된 구간의 시작 시각 (가장 오래된 월 파일에서). 기록이 없으면 null.</summary>
-        public static DateTime? FirstRecord(string dir)
+        public static DateTime? FirstRecord(string dir, DateTime? firstMonth = null)
         {
-            var fm = FirstMonth(dir);
+            var fm = firstMonth ?? FirstMonth(dir);
             if (fm == null) return null;
             for (var m = fm.Value; m <= DateTime.Today; m = m.AddMonths(1))
             {

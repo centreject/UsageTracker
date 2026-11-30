@@ -67,7 +67,6 @@ namespace UsageTracker.Ui
         readonly TableLayoutPanel charts = new TableLayoutPanel();
         readonly Label summary = new Label();
         readonly Label status = new Label();
-        readonly LinkLabel startLink = new LinkLabel();
         // 기록 프로그램이 꺼져 있을 때 위쪽에 띄우는 경고 띠 (가장 중요한 상태라 구석의 작은 글씨로는 부족하다는 피드백)
         readonly FlowLayoutPanel warnBand = new FlowLayoutPanel { Tag = "warn" };
         readonly Button warnStart = new Themer.FlatButton();

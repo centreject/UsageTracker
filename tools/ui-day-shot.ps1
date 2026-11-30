@@ -20,17 +20,27 @@ public static class DS {
 '@
 [void][DS]::SetProcessDPIAware()
 $data = Join-Path $env:TEMP ('ds-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
-Copy-Item $Demo $data -Recurse
-Remove-Item (Join-Path $data 'ui.ini') -ErrorAction SilentlyContinue
-$p = Start-Process $Exe -ArgumentList "--ui `"--data=$data`" --view=0 --theme=$Theme" -PassThru
-$h = [IntPtr]::Zero
-for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh(); $h = $p.MainWindowHandle }
-[void][DS]::MoveWindow($h, 0, 0, 1100, 800, $true)
-Start-Sleep 1
-$bp = [DS]::Find($h, [string][char]0x25C0)
-for ($k = 0; $k -lt $Back; $k++) { [void][DS]::SendMessage($bp, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
-Start-Sleep 1
-$bmp = New-Object Drawing.Bitmap 1100, 800; $g = [Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc(); [void][DS]::PrintWindow($h, $hdc, 2); $g.ReleaseHdc($hdc); $g.Dispose()
-$bmp.Save($Out); $bmp.Dispose()
-$p.Kill(); Start-Sleep -Milliseconds 300
-Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+$p = $null
+try {
+  Copy-Item $Demo $data -Recurse
+  Remove-Item (Join-Path $data 'ui.ini') -ErrorAction SilentlyContinue
+  $p = Start-Process $Exe -ArgumentList "--ui `"--data=$data`" --view=0 --theme=$Theme" -PassThru
+  $h = [IntPtr]::Zero
+  for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh(); $h = $p.MainWindowHandle }
+  if ($h -eq [IntPtr]::Zero) { throw 'stats window did not open in time' }
+  [void][DS]::MoveWindow($h, 0, 0, 1100, 800, $true)
+  Start-Sleep 1
+  $bp = [DS]::Find($h, [string][char]0x25C0)
+  if ($bp -eq [IntPtr]::Zero) { throw 'prev button not found' }
+  for ($k = 0; $k -lt $Back; $k++) { [void][DS]::SendMessage($bp, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
+  Start-Sleep 1
+  $bmp = New-Object Drawing.Bitmap 1100, 800
+  try {
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    try { $hdc = $g.GetHdc(); try { [void][DS]::PrintWindow($h, $hdc, 2) } finally { $g.ReleaseHdc($hdc) } } finally { $g.Dispose() }
+    $bmp.Save($Out)
+  } finally { $bmp.Dispose() }
+} finally {
+  if ($p -and -not $p.HasExited) { $p.Kill(); Start-Sleep -Milliseconds 300 }
+  Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+}

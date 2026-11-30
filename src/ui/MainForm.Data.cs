@@ -125,8 +125,16 @@ namespace UsageTracker.Ui
             return colorIndex.TryGetValue(key, out idx) ? theme.Palette[idx] : theme.SlotColor(catalog.SlotOf(key));
         }
 
-        // 팔레트 번호만 기억한다 (다크·라이트 테마가 바뀌어도 같은 번호의 색). 앱 목록(appinfo)이 다시 읽히면 새로 정한다.
+        // 팔레트 번호만 기억한다 (고정 기준 팔레트로 배정해 다크·라이트 테마가 바뀌어도 같은 번호의 색). 새 앱이 생길 때만 다시 정한다.
         Dictionary<string, int> colorIndex;
+        DateTime? firstMonth, firstRecord;
+
+        bool NeedsColorRebuild()
+        {
+            if (colorIndex == null || colorIndex.Count != catalog.Info.Count) return true;
+            foreach (var id in catalog.Info.Keys) if (!colorIndex.ContainsKey(id)) return true;
+            return false;
+        }
 
         /// <summary>
         /// 앱마다 고정 색을 정한다. 처음 기록된 순서대로, 아직 덜 쓰인 팔레트 색 중 아이콘의 주된 색에 가장 가까운 것을 준다.
@@ -136,7 +144,7 @@ namespace UsageTracker.Ui
         void BuildColorIndex()
         {
             colorIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var palette = theme.Palette;
+            var palette = Theme.ReferencePalette;
             var uses = new int[palette.Length];
             foreach (var id in catalog.Info.Keys.OrderBy(k => catalog.SlotOf(k)))
             {
@@ -182,7 +190,9 @@ namespace UsageTracker.Ui
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             catalog = new AppCatalog(dataDir);
-            colorIndex = null;   // 새 앱이 기록됐을 수 있으니 색 배정을 다시 (기록 순서 기준이라 기존 앱 색은 그대로)
+            if (NeedsColorRebuild()) colorIndex = null;
+            firstMonth = UsageReader.FirstMonth(dataDir);
+            firstRecord = UsageReader.FirstRecord(dataDir, firstMonth);
             excludedIds = new HashSet<string>(new Settings(dataDir).Exclude, StringComparer.OrdinalIgnoreCase);
             List<RawSeg> segs;
             bool readFailed = false;
@@ -232,7 +242,6 @@ namespace UsageTracker.Ui
             if (!readFailed)
                 status.Text = recorderAlive ? "● 기록 중 · " + now.ToString("HH:mm") + " 기준" : "○ 기록 꺼짐";
             warnBand.Visible = !recorderAlive;   // 꺼져 있으면 위쪽 경고 띠에 [기록 시작]
-            startLink.Visible = false;
             int errors = TodayErrorCount();
             errorLink.Visible = errors > 0;
             errorLink.Text = "오류 " + errors + "건";

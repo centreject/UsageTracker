@@ -101,6 +101,7 @@ namespace UsageTracker
                 { "T46 업데이트 교체 복구·오류 링크 테마 색", T46_ReplaceRollbackAndTheme },
                 { "T47 앱 카드: 전체·최근 기간 시간, 사용한 날·최장 연속", T47_AppCard },
                 { "T48 늦은 창 바뀜 알림: 지금 맨 앞 창 다시 확인", T48_StaleForeground },
+                { "T49 체크 상자 너비·자정 시각 표기·기준 팔레트·첫 기록 캐시", T49_UiPolishAndCheckBox },
             };
             foreach (var kv in tests)
             {

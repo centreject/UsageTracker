@@ -162,16 +162,18 @@ namespace UsageTracker.Ui
             {
                 if (s.End <= viewStart || s.Start >= viewEnd) continue;
                 float x1 = X(s.Start), x2 = Math.Max(X(s.End), x1 + 1);
+                float vx1 = Math.Max(x1, track.Left), vx2 = Math.Min(x2, track.Right);
+                if (vx2 <= vx1) continue;
                 var c = ColorOf(s.AppId);
                 if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
                     c = Color.FromArgb(55, c);
-                using (var b = new SolidBrush(c)) g.FillRectangle(b, x1, BarTop + S(2), x2 - x1, BarH - S(4));
-                // 칸이 넉넉하면 앱 아이콘을 가운데에: 색만으로는 어떤 앱인지 알기 어렵다는 피드백
+                using (var b = new SolidBrush(c)) g.FillRectangle(b, vx1, BarTop + S(2), Math.Max(1, vx2 - vx1), BarH - S(4));
+                // 칸이 넉넉하면 앱 아이콘을 보이는 구간 가운데에: 색만으로는 어떤 앱인지 알기 어렵다는 피드백
                 int ico = S(16);
                 var img = IconOf == null ? null : IconOf(s.AppId);
-                if (img != null && x2 - x1 >= ico + S(8))
+                if (img != null && vx2 - vx1 >= ico + S(8))
                 {
-                    float ix = (x1 + x2 - ico) / 2, iy = BarTop + (BarH - ico) / 2f;
+                    float ix = (vx1 + vx2 - ico) / 2, iy = BarTop + (BarH - ico) / 2f;
                     if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
                         DrawFaded(g, img, ix, iy, ico);
                     else g.DrawImage(img, ix, iy, ico, ico);
@@ -195,7 +197,7 @@ namespace UsageTracker.Ui
                     g.DrawString(label, Font, tb, lx + S(13), ly + S(1));
                     lx += S(13) + sz.Width + S(12);
                 }
-                if (hint.Length > 0) g.DrawString(hint, Font, tb, Width - PadX - hintW + S(12), ly + S(1));
+                if (hint.Length > 0) g.DrawString(hint, Font, tb, Math.Max(PadX, Width - PadX - hintW + S(12)), ly + S(1));
                 if (topLegend.Count == 0) g.DrawString("이 날은 기록이 없습니다", Font, tb, PadX, ly + S(1));
             }
         }
@@ -424,14 +426,15 @@ namespace UsageTracker.Ui
                 TextRenderer.DrawText(g, Caption, bold, new Point(PadL - S(4), S(2)), Theme.Text, TextFormatFlags.NoPrefix);
 
             // 첫 기록 전 칸: 기록이 없던 날인지 기록을 시작하기 전인지 구분되게 흐린 바탕과 "기록 전"
+            float dimWidth = 0;
             if (DimBefore > 0 && values.Length > 0)
             {
-                float dw = plot.Width / values.Length * Math.Min(DimBefore, values.Length);
+                dimWidth = plot.Width / values.Length * Math.Min(DimBefore, values.Length);
                 using (var dim = new SolidBrush(Color.FromArgb(Theme.Dark ? 70 : 110, Theme.Track)))
-                    g.FillRectangle(dim, plot.Left, plot.Top, dw, plot.Height);
+                    g.FillRectangle(dim, plot.Left, plot.Top, dimWidth, plot.Height);
                 var tsz = TextRenderer.MeasureText("기록 전", Font);
-                if (dw >= tsz.Width + S(8))
-                    TextRenderer.DrawText(g, "기록 전", Font, new Rectangle((int)plot.Left, (int)plot.Top, (int)dw, (int)plot.Height), Theme.Subtle,
+                if (dimWidth >= tsz.Width + S(8))
+                    TextRenderer.DrawText(g, "기록 전", Font, new Rectangle((int)plot.Left, (int)plot.Top, (int)dimWidth, (int)plot.Height), Theme.Subtle,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
 
@@ -476,9 +479,9 @@ namespace UsageTracker.Ui
                         using (var hl = new SolidBrush(Color.FromArgb(40, Theme.Text))) g.FillRectangle(hl, r);
                 }
             }
-            if (max <= 0)
+            if (max <= 0 && DimBefore < values.Length)
                 using (var mb = new SolidBrush(Theme.Subtle))
-                    g.DrawString("이 기간에는 활성 시간이 없습니다", Font, mb, plot.Left + 8, plot.Top + plot.Height / 2 - 8);
+                    g.DrawString("이 기간에는 활성 시간이 없습니다", Font, mb, plot.Left + dimWidth + 8, plot.Top + plot.Height / 2 - 8);
         }
 
         static void FillTopRounded(Graphics g, Brush b, RectangleF r, float radius)
