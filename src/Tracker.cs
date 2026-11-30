@@ -27,6 +27,7 @@ namespace UsageTracker
         DateTime pauseUntil;          // DateTime.MaxValue = 다시 켤 때까지
         long lastTickTs;
         long lastExceptionTs = long.MinValue;   // 소리·전체 화면 예외가 마지막으로 확인된 시점
+        long activeFloorTs = long.MinValue;     // 보조 모니터 시청 되감기 하한 (시작·잠금·절전·일시정지·시각 변경·자정 경계)
         string watchApp;              // 입력은 없지만 다른 모니터에서 보고 있는 앱 (소리 + 보이는 창). 있으면 활성 시간을 이 앱에
         HashSet<string> excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // 기록하지 않을 앱 ID
         DateTime usedDay; double usedTodayClosed;   // 트레이 툴팁용: 오늘 닫힌 PC 사용(U) 시간 합계
@@ -124,6 +125,7 @@ namespace UsageTracker
             int recovered = writer.Recover(env.Now());
             if (recovered > 0) ErrorLog.Write("recover", new Exception("비정상 종료로 열린 구간 " + recovered + "개를 마지막 저장 시점에서 닫음"));
             lastTickTs = env.Ts();
+            activeFloorTs = lastTickTs;
             started = true;
             OnForeground(env.Foreground());
             RefreshRunning();
@@ -150,6 +152,7 @@ namespace UsageTracker
             locked = value;
             idle = false;
             ClearException();
+            activeFloorTs = env.Ts();
             if (!value) RefreshForeground();
             Reconcile();
             if (!value) RefreshRunning();
@@ -164,12 +167,14 @@ namespace UsageTracker
             ClearException();
             if (value)
             {
+                activeFloorTs = env.Ts();
                 Reconcile();
                 Flush();
             }
             else
             {
                 lastTickTs = env.Ts();
+                activeFloorTs = lastTickTs;
                 RefreshForeground();
                 Reconcile();
                 RefreshRunning();
@@ -182,6 +187,7 @@ namespace UsageTracker
         {
             paused = minutes != 0;
             pauseUntil = minutes > 0 ? env.Now().AddMinutes(minutes) : DateTime.MaxValue;
+            activeFloorTs = env.Ts();
             if (paused) ClearException();
             if (!paused) RefreshForeground();
             Reconcile();
@@ -193,6 +199,7 @@ namespace UsageTracker
         {
             CloseAll(env.Ts());
             lastTickTs = env.Ts();
+            activeFloorTs = lastTickTs;
             Reconcile();
             RefreshRunning();
         }
@@ -216,6 +223,7 @@ namespace UsageTracker
             {
                 long cut = lastTickTs + Clock.MsToTs(TickIntervalMs);
                 CloseAll(cut);
+                activeFloorTs = ts;
                 RefreshForeground();
                 Reconcile();
             }
@@ -247,10 +255,12 @@ namespace UsageTracker
                     if (watched != null && excluded.Contains(watched)) watched = null;
                     if (watched != null)
                     {
-                        // 시청은 마지막 입력 때부터로 보되, 그사이 주 모니터의 소리·전체 화면 예외 구간을 되감아 지우지 않는다
+                        // 시청은 마지막 입력 때부터로 보되, 예외 구간·현재 구간 시작·일시정지/잠금/절전/자정 경계 이전으로는 되감지 않는다
                         long at = ts - Clock.MsToTs(idleMs);
                         if (lastExceptionTs > at) at = Math.Min(lastExceptionTs, ts);
                         if (active != null && at < active.StartTs) at = active.StartTs;
+                        if (used != null && at < used.StartTs) at = used.StartTs;
+                        if (activeFloorTs > at) at = Math.Min(activeFloorTs, ts);
                         lastExceptionTs = ts;
                         if (watchApp == null) SetWatch(watched, at, now.AddSeconds(-(double)(ts - at) / Stopwatch.Frequency));
                         else SetWatch(watched, ts, now);
@@ -332,6 +342,7 @@ namespace UsageTracker
         Segment SplitSeg(Segment s, DateTime midnight)
         {
             long ts = Clock.TsAt(s, midnight);
+            if (ts > activeFloorTs) activeFloorTs = ts;
             writer.AddClosed(s, midnight);
             return Segment.Open(s.Kind, s.AppId, midnight, ts);
         }
@@ -432,6 +443,7 @@ namespace UsageTracker
             env.ResetApps();
             ClearException();
             long ts = env.Ts(); DateTime now = env.Now();
+            activeFloorTs = ts;
             usedDay = now.Date; usedTodayClosed = 0;
             if (on != null) on = Restart(on, ts, now);
             if (used != null) used = Restart(used, ts, now);

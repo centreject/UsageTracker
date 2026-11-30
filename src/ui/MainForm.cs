@@ -88,8 +88,8 @@ namespace UsageTracker.Ui
             boldFont = new Font(Font, FontStyle.Bold);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1080, 760);
-            MinimumSize = new Size(780, 560);
+            Size = new Size(ScalePx(1080), ScalePx(760));
+            MinimumSize = new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(560), 680));
             BackColor = theme.Back;
             ForeColor = theme.Text;
             KeyPreview = true;
@@ -120,8 +120,11 @@ namespace UsageTracker.Ui
             Microsoft.Win32.UserPreferenceChangedEventHandler onPref = (s, e) =>
             {
                 if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+                if (!IsHandleCreated || IsDisposed) return;
                 if (Theme.SystemUsesDark() == theme.Dark) return;
-                BeginInvoke((Action)(() => { theme = Theme.FromSystem(); Themer.Apply(this, theme); Themer.TitleBar(this, theme); RefreshData(); }));
+                try { BeginInvoke((Action)(() => { if (IsDisposed) return; theme = Theme.FromSystem(); Themer.Apply(this, theme); Themer.TitleBar(this, theme); RefreshData(); })); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
             };
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += onPref;
             FormClosed += (s, e) =>
@@ -153,9 +156,14 @@ namespace UsageTracker.Ui
             Load += (s, e) =>
             {
                 Themer.TitleBar(this, theme);
-                // 상세 패널: 창 폭의 30% (240~330px). 저장한 경계가 지금 창에 맞으면 그대로
-                int detailW = Math.Max(240, Math.Min(330, split.Width * 3 / 10));
-                split.SplitterDistance = prefs.Split >= 300 && prefs.Split <= split.Width - 240 ? prefs.Split : Math.Max(300, split.Width - detailW);
+                // 상세 패널: 창 폭의 30% (배율 반영 240–330px). 저장한 경계가 지금 창에 맞으면 그대로
+                int detailMin = ScalePx(240), detailMax = ScalePx(330), listMin = ScalePx(300);
+                int detailW = Math.Max(detailMin, Math.Min(detailMax, split.Width * 3 / 10));
+                if (split.Width > 50)
+                {
+                    int target = prefs.Split >= listMin && prefs.Split <= split.Width - detailMin ? prefs.Split : Math.Max(listMin, split.Width - detailW);
+                    split.SplitterDistance = Math.Max(25, Math.Min(split.Width - 25, target));
+                }
                 showHiddenBox.Checked = prefs.ShowHidden;
                 favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
                 int view = InitialView > 0 ? InitialView : prefs.Period;

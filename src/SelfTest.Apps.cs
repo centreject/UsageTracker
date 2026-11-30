@@ -213,5 +213,32 @@ namespace UsageTracker
             True("정각 시간은 0분 생략", Program.FormatTodayUsed(3600) == "1시간");
             True("시간+분 표시", Program.FormatTodayUsed(3660) == "1시간 1분");
         }
+
+        static void T46_ReplaceRollbackAndTheme()
+        {
+            string d = NewDir();
+            Ui.Recorder.DataDir = d;
+            string exe = Path.Combine(d, "UsageTracker.exe");
+            File.WriteAllText(exe, "OLD");
+            bool threw = false;
+            try { Ui.Updater.Replace(exe, Path.Combine(d, "missing.exe"), null, d, true); }
+            catch { threw = true; }
+            True("교체 파일 누락 시 예외 발생", threw);
+            True("교체 실패 시 기존 exe 원복", File.Exists(exe) && File.ReadAllText(exe) == "OLD");
+            True("원복 후 .old 잔여 없음", !File.Exists(exe + ".old"));
+
+            using (var dangerLink = new System.Windows.Forms.LinkLabel { Tag = "danger" })
+            using (var normalLink = new System.Windows.Forms.LinkLabel())
+            {
+                var dark = Ui.Theme.DarkTheme();
+                Ui.Themer.Apply(dangerLink, dark);
+                Ui.Themer.Apply(normalLink, dark);
+                True("오류 링크 다크 위험 색", dangerLink.LinkColor == Ui.Themer.Danger(dark));
+                True("일반 링크 다크 강조 색", normalLink.LinkColor == dark.Accent);
+                var light = Ui.Theme.Light();
+                Ui.Themer.Apply(dangerLink, light);
+                True("오류 링크 라이트 위험 색", dangerLink.LinkColor == Ui.Themer.Danger(light));
+            }
+        }
     }
 }

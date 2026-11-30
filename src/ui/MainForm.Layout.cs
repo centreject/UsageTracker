@@ -38,7 +38,7 @@ namespace UsageTracker.Ui
                 var rb = new RadioButton
                 {
                     Text = names[i], Appearance = Appearance.Button, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleCenter,
-                    Size = new Size(52, 30), Margin = new Padding(0, 0, 4, 0), Tag = (Period)i, Checked = i == 0, Cursor = Cursors.Hand
+                    Size = new Size(ScalePx(52), ScalePx(30)), Margin = new Padding(0, 0, 4, 0), Tag = (Period)i, Checked = i == 0, Cursor = Cursors.Hand
                 };
                 rb.FlatAppearance.BorderColor = theme.Border;
                 rb.FlatAppearance.CheckedBackColor = theme.Accent;
@@ -63,7 +63,7 @@ namespace UsageTracker.Ui
             favOnlyBox.Margin = new Padding(12, 7, 0, 0);
             favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; Populate(SelectedKeys()); OnSelection(); };
             filterBar.Controls.Add(favOnlyBox);
-            searchBox.Width = 200;
+            searchBox.Width = ScalePx(200);
             searchBox.Margin = new Padding(0, 4, 0, 0);
             searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); Populate(SelectedKeys()); OnSelection(); };
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { searchBox.Clear(); e.Handled = e.SuppressKeyPress = true; } };
@@ -77,19 +77,19 @@ namespace UsageTracker.Ui
 
             var nav = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
             settingsBtn.Text = "설정";
-            settingsBtn.Width = 56;
+            settingsBtn.Width = ScalePx(56);
             settingsBtn.Margin = new Padding(8, 3, 0, 3);
             settingsBtn.Click += (s, e) => OpenSettings();
             foreach (var b in new[] { prevBtn, nextBtn, todayBtn, settingsBtn })
             {
                 b.FlatStyle = FlatStyle.Flat;
                 b.FlatAppearance.BorderColor = theme.Border;
-                b.Height = 30;
+                b.Height = ScalePx(30);
                 b.Cursor = Cursors.Hand;
             }
-            prevBtn.Text = "◀"; prevBtn.Width = 36;
-            nextBtn.Text = "▶"; nextBtn.Width = 36;
-            todayBtn.Text = "오늘"; todayBtn.Width = 56; todayBtn.Margin = new Padding(8, 3, 0, 3);
+            prevBtn.Text = "◀"; prevBtn.Width = ScalePx(36);
+            nextBtn.Text = "▶"; nextBtn.Width = ScalePx(36);
+            todayBtn.Text = "오늘"; todayBtn.Width = ScalePx(56); todayBtn.Margin = new Padding(8, 3, 0, 3);
             periodLabel.AutoSize = false;   // 너비는 RefreshData에서 기간 종류별 고정값으로
             periodLabel.TextAlign = ContentAlignment.MiddleCenter;
             periodLabel.Font = boldFont;

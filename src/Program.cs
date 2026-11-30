@@ -264,7 +264,7 @@ namespace UsageTracker
 
                     case Tray.CallbackMessage:
                         int ev = lParam.ToInt32() & 0xFFFF;
-                        if (ev == Native.WM_RBUTTONUP) { OnMenu(); UpdateTip(); }
+                        if (ev == Native.WM_RBUTTONUP) { OnMenu(); UpdateIdleTimer(); UpdateTip(); }
                         else if (ev == Native.WM_LBUTTONDBLCLK) LaunchUi();
                         return IntPtr.Zero;
 

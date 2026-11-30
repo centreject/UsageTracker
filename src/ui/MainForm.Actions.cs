@@ -183,7 +183,10 @@ namespace UsageTracker.Ui
             }
             catch (Exception ex) { MessageBox.Show(this, "기록 프로그램을 실행하지 못했습니다: " + ex.Message, WindowTitle); return; }
             var t = new Timer { Interval = 1500 };
-            t.Tick += (s, e) => { t.Stop(); t.Dispose(); RefreshData(); };
+            FormClosedEventHandler onClosed = null;
+            onClosed = (s, e) => { t.Stop(); t.Dispose(); };
+            FormClosed += onClosed;
+            t.Tick += (s, e) => { FormClosed -= onClosed; t.Stop(); t.Dispose(); if (!IsDisposed) RefreshData(); };
             t.Start();
         }
 
@@ -203,7 +206,7 @@ namespace UsageTracker.Ui
             if (list.Columns.Count < 4) return;
             int others = list.Columns[1].Width + list.Columns[2].Width + list.Columns[3].Width;
             int w = list.ClientSize.Width - others - 4;
-            if (w > 120) list.Columns[0].Width = w;
+            if (w > ScalePx(120)) list.Columns[0].Width = w;
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

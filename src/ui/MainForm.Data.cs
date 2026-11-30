@@ -129,8 +129,10 @@ namespace UsageTracker.Ui
             nextBtn.Enabled = to <= DateTime.Today;
             todayBtn.Enabled = !IsCurrentPeriod();
 
-            recorderAlive = Recorder.RequestFlush();
             var now = DateTime.Now;
+            // 지금이 들어 있는 기간을 볼 때만 기록 모드에 저장을 요청한다 (방금 쓴 시간까지 보이게).
+            // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
+            recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             catalog = new AppCatalog(dataDir);
             excludedIds = new HashSet<string>(new Settings(dataDir).Exclude, StringComparer.OrdinalIgnoreCase);
             List<RawSeg> segs;

@@ -72,12 +72,15 @@ namespace UsageTracker.Ui
             using (var d = new UpdateDialog(theme, current, latest.Version, latest.Body, latest.HtmlUrl))
             {
                 var r = d.ShowDialog();
-                if (d.SkipThisVersion)
+                if (r != DialogResult.OK)
                 {
-                    state.SkipVersion = latest.Version.ToString(3);
-                    state.Save();
+                    if (d.SkipThisVersion)
+                    {
+                        state.SkipVersion = latest.Version.ToString(3);
+                        state.Save();
+                    }
+                    return 0;
                 }
-                if (r != DialogResult.OK) return 0;
             }
             try
             {
@@ -276,23 +279,28 @@ namespace UsageTracker.Ui
         /// <summary>기록 모드를 저장 후 끝내고, 실행 파일을 바꾼 뒤 다시 실행한다. 중간에 실패하면 원래대로 되돌린다.</summary>
         internal static void Replace(string exe, string newExe, string newCfg, string dataDir, bool devMode)
         {
+            bool wasRunning = RecorderLink.Find(dataDir) != IntPtr.Zero;
             Recorder.CloseAndWait(10000);
             if (RecorderLink.Find(dataDir) != IntPtr.Zero) throw new Exception("기록 프로그램이 종료되지 않았습니다.");
 
             // 실행 중인 exe(이 프로세스, 열려 있는 통계 창)는 덮어쓸 수 없지만 이름은 바꿀 수 있다
             string old = exe + ".old";
-            try { if (File.Exists(old)) File.Delete(old); }
-            catch { old = exe + "." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".old"; }
-            File.Move(exe, old);
+            bool moved = false;
             try
             {
+                try { if (File.Exists(old)) File.Delete(old); }
+                catch { old = exe + "." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".old"; }
+                File.Move(exe, old);
+                moved = true;
                 File.Copy(newExe, exe, false);
                 if (newCfg != null && File.Exists(newCfg)) File.Copy(newCfg, exe + ".config", true);
             }
             catch
             {
-                try { if (File.Exists(exe)) File.Delete(exe); File.Move(old, exe); } catch { }
-                StartRecorder(exe, dataDir, devMode);
+                if (moved)
+                    try { if (File.Exists(exe)) File.Delete(exe); File.Move(old, exe); } catch { }
+                if (wasRunning && File.Exists(exe))
+                    try { StartRecorder(exe, dataDir, devMode); } catch { }
                 throw;
             }
             StartRecorder(exe, dataDir, devMode);
