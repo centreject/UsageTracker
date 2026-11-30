@@ -14,8 +14,8 @@ namespace UsageTracker
     /// </summary>
     static class Program
     {
-        static readonly IntPtr TimerTickId = (IntPtr)1, TimerIdleId = (IntPtr)2, TimerFlushId = (IntPtr)3, TimerPauseId = (IntPtr)4, TimerHealthId = (IntPtr)5, TimerUwpRetryId = (IntPtr)6;
-        const uint IdlePollMs = 2000;
+        static readonly IntPtr TimerTickId = (IntPtr)1, TimerIdleId = (IntPtr)2, TimerFlushId = (IntPtr)3, TimerPauseId = (IntPtr)4, TimerHealthId = (IntPtr)5, TimerUwpRetryId = (IntPtr)6, TimerForegroundId = (IntPtr)7;
+        const uint IdlePollMs = 2000, ForegroundPollMs = 1000;
 
         static IntPtr hwnd;
         static Native.WndProc wndProc;           // GC 방지
@@ -28,7 +28,7 @@ namespace UsageTracker
         static bool manageAutoStart;
         static string exePath;
         static uint tickMs = 60000, flushMs = 300000;
-        static bool idleTimerOn;
+        static bool idleTimerOn, fgTimerOn;
         static int idleSecOverride = -1;
 
         [STAThread]
@@ -114,6 +114,7 @@ namespace UsageTracker
                     winEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
 
                 Safe("start", tracker.Start);
+                UpdateIdleTimer();
                 Safe("today", () => tracker.SeedTodayUsed(DateTime.Today, SessionWriter.TodayUsedSeconds(dataDir, DateTime.Now)));
                 if (manageAutoStart)
                 {
@@ -221,7 +222,11 @@ namespace UsageTracker
         {
             Safe("foreground", () =>
             {
+                // 알림은 늦게 도착할 수 있다: 그사이 닫힌 창(캡처 화면, 작업 전환 등)을 믿지 말고 지금 맨 앞 창을 쓴다
+                IntPtr fg = Native.GetForegroundWindow();
+                if (fg != IntPtr.Zero) window = fg;
                 tracker.OnForeground(window);
+                UpdateIdleTimer();
                 // UWP 창(ApplicationFrameWindow)이 막 뜰 때 안쪽 앱이 아직 없으면 0.5초 뒤 한 번 더 확인한다
                 if (!tracker.HasActiveApp && window != IntPtr.Zero && Native.ClassName(window) == "ApplicationFrameWindow")
                     Native.SetTimer(hwnd, TimerUwpRetryId, 500, IntPtr.Zero);
@@ -359,6 +364,11 @@ namespace UsageTracker
             {
                 Native.KillTimer(hwnd, TimerUwpRetryId);
                 if (!tracker.HasActiveApp) tracker.OnForeground(Native.GetForegroundWindow());
+                UpdateIdleTimer();
+            }
+            else if (id == TimerForegroundId)
+            {
+                if (tracker.PollForeground()) UpdateIdleTimer();
             }
         }
 
@@ -378,13 +388,23 @@ namespace UsageTracker
             LaunchUi(" --update-check");
         }
 
+        /// <summary>상태에 따라 짧은 확인 타이머(자리 비움 복귀, 앱 없는 맨 앞 창)를 켜고 끈다.</summary>
         static void UpdateIdleTimer()
         {
             bool want = tracker.NeedsIdlePoll;
-            if (want == idleTimerOn) return;
-            if (want) Native.SetTimer(hwnd, TimerIdleId, IdlePollMs, IntPtr.Zero);
-            else Native.KillTimer(hwnd, TimerIdleId);
-            idleTimerOn = want;
+            if (want != idleTimerOn)
+            {
+                if (want) Native.SetTimer(hwnd, TimerIdleId, IdlePollMs, IntPtr.Zero);
+                else Native.KillTimer(hwnd, TimerIdleId);
+                idleTimerOn = want;
+            }
+            want = tracker.NeedsForegroundPoll;
+            if (want != fgTimerOn)
+            {
+                if (want) Native.SetTimer(hwnd, TimerForegroundId, ForegroundPollMs, IntPtr.Zero);
+                else Native.KillTimer(hwnd, TimerForegroundId);
+                fgTimerOn = want;
+            }
         }
 
         static void OnMenu()
