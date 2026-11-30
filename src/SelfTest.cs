@@ -97,6 +97,7 @@ namespace UsageTracker
                 { "T44 게임패드 순환 만료·툴팁 시간 형식", T44_GamepadAndTooltip },
                 { "T45 보조 모니터 시청 일시정지·자정 경계 하한", T45_WatchBoundaryFloor },
                 { "T46 업데이트 교체 복구·오류 링크 테마 색", T46_ReplaceRollbackAndTheme },
+                { "T47 앱 카드: 전체·최근 기간 시간, 사용한 날·최장 연속", T47_AppCard },
             };
             foreach (var kv in tests)
             {

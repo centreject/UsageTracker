@@ -157,7 +157,7 @@ namespace UsageTracker.Ui
             list.Columns.Add("이름", (int)(300 * colK));
             list.Columns.Add("활성 시간", (int)(110 * colK), HorizontalAlignment.Right);
             list.Columns.Add("실행 시간", (int)(110 * colK), HorizontalAlignment.Right);
-            list.Columns.Add("비율", (int)(78 * colK), HorizontalAlignment.Right);
+            list.Columns.Add("비율", (int)(150 * colK), HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
             list.ColumnClick += (s, e) => SortBy(e.Column);
             list.SelectedIndexChanged += (s, e) => OnSelection();
             list.Resize += (s, e) => FitNameColumn();
@@ -287,9 +287,29 @@ namespace UsageTracker.Ui
             else
             {
                 var tr = new Rectangle(r.X + 4, r.Y, r.Width - 10, r.Height);
+                if (e.ColumnIndex == 3) DrawRatioBar(e.Graphics, r, row);
                 TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, tr, fore,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
+        }
+
+        double maxRatio;
+        int ratioTextWidth;
+
+        /// <summary>비율 칸 왼쪽에 앱 색 막대를 그린다 (가장 많이 쓴 앱이 꽉 찬 길이). 오른쪽은 숫자 자리.</summary>
+        void DrawRatioBar(Graphics g, Rectangle cell, Row row)
+        {
+            if (row.Ratio <= 0 || maxRatio <= 0) return;
+            if (ratioTextWidth == 0) ratioTextWidth = TextRenderer.MeasureText("100.0%", list.Font).Width;
+            int left = cell.X + ScalePx(8), right = cell.Right - ratioTextWidth - ScalePx(12);
+            int full = right - left;
+            if (full < ScalePx(16)) return;   // 칸이 좁으면 숫자만
+            int h = Math.Max(ScalePx(4), cell.Height / 4);
+            int y = cell.Y + (cell.Height - h) / 2;
+            using (var track = new SolidBrush(theme.Track)) g.FillRectangle(track, left, y, full, h);
+            int w = Math.Max(1, (int)Math.Round(full * row.Ratio / maxRatio));
+            Color c = row.Hidden ? theme.Subtle : ColorOf(row.Key);
+            using (var bar = new SolidBrush(c)) g.FillRectangle(bar, left, y, w, h);
         }
     }
 }

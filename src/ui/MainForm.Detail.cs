@@ -110,6 +110,11 @@ namespace UsageTracker.Ui
                 bool group = AppCatalog.IsGroup(key);
                 var ids = group ? catalog.Members(key) : new List<string> { key };
 
+                // CLI는 활성 시간이 없으므로(터미널 창이 가져감) 실행 기록으로 본다
+                bool cli = ids.Count > 0 && ids.TrueForAll(id => id.StartsWith("cli:", StringComparison.OrdinalIgnoreCase));
+                char kind = cli ? 'R' : 'A';
+                string verb = cli ? "실행" : "활성";
+
                 AddTitle(icons.Get(key, PathOf(key)), catalog.DisplayName(key));
                 AddField("원래 이름", group ? "묶음 (" + ids.Count + "개 앱)" : catalog.OriginalName(key));
                 if (row != null)
@@ -117,13 +122,33 @@ namespace UsageTracker.Ui
                     AddField("이 기간 활성", Fmt.Long(row.Active));
                     AddField("이 기간 실행", row.Running > 0 ? Fmt.Long(row.Running) : "–");
                     AddField("비율", row.Active > 0 ? Fmt.Pct(row.Ratio) : "–");
+                    // 주·월·년: 1분 이상 쓴 날 수와 가장 길게 이어서 쓴 날 수 (진행 중인 기간은 오늘까지)
+                    if (period != Period.Day && !cli)
+                    {
+                        DateTime pFrom, pTo;
+                        PeriodRange(out pFrom, out pTo);
+                        DateTime end = pTo > DateTime.Today.AddDays(1) ? DateTime.Today.AddDays(1) : pTo;
+                        Dictionary<DateTime, double> daily;
+                        sum.DailyActive.TryGetValue(key, out daily);
+                        int streak;
+                        int days = UsageReader.DaysUsed(daily, pFrom, end, 60, out streak);
+                        AddField("사용한 날", days + "일 (" + (int)Math.Round((end - pFrom).TotalDays) + "일 중)");
+                        if (days > 1) AddField("최장 연속", streak + "일");
+                    }
                 }
+
+                // 스팀의 "총 플레이 시간"처럼, 보고 있는 기간과 상관없는 전체·최근 2주 기록
+                AddHeader("전체 기록");
+                DateTime nowT = DateTime.Now, tomorrow = DateTime.Today.AddDays(1);
+                var firstMonth = UsageReader.FirstMonth(dataDir);
+                double all = firstMonth == null ? 0 : UsageReader.AppSeconds(dataDir, ids, kind, firstMonth.Value, tomorrow, nowT, recorderAlive);
+                double recent = UsageReader.AppSeconds(dataDir, ids, kind, DateTime.Today.AddDays(-13), tomorrow, nowT, recorderAlive);
+                AddField("전체 " + verb, all > 0 ? Fmt.Short(all) : "–");
+                AddField("최근 2주 " + verb, recent > 0 ? Fmt.Short(recent) : "–");
 
                 DateTime first = DateTime.MaxValue;
                 foreach (var id in ids) { AppInfo a; if (catalog.Info.TryGetValue(id, out a) && a.FirstSeen > DateTime.MinValue && a.FirstSeen < first) first = a.FirstSeen; }
                 if (first < DateTime.MaxValue) AddField("처음 기록", first.ToString("yyyy-MM-dd HH:mm"));
-                // CLI는 활성 시간이 없으므로(터미널 창이 가져감) 실행 기록으로 찾는다
-                bool cli = ids.Count > 0 && ids.TrueForAll(id => id.StartsWith("cli:", StringComparison.OrdinalIgnoreCase));
                 var last = UsageReader.LastUsed(dataDir, ids, DateTime.Now, cli ? 'R' : 'A', recorderAlive);
                 AddField(cli ? "마지막 실행" : "마지막 사용", last == null ? "–"
                     : (last.Value >= DateTime.Now.AddMinutes(-1) && recorderAlive ? (cli ? "지금 실행 중" : "지금 사용 중") : last.Value.ToString("yyyy-MM-dd HH:mm")));

@@ -204,6 +204,7 @@ namespace UsageTracker.Ui
                 return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
             });
 
+            maxRatio = rows.Count == 0 ? 0 : rows.Max(r => r.Ratio);   // 비율 막대는 가장 많이 쓴 앱을 꽉 찬 길이로
             list.BeginUpdate();
             list.Items.Clear();
             foreach (var r in rows)

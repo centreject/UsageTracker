@@ -35,8 +35,9 @@ namespace UsageTracker
         /// <summary>
         /// [from, to) 구간과 겹치는 구간을 읽어 잘라 돌려준다.
         /// 아직 닫히지 않은 구간(O)은 기록 모드가 실행 중이면 지금까지, 아니면 마지막 저장 시점까지로 본다.
+        /// keep을 주면 그 앱 ID의 구간만 돌려준다 (긴 기간을 앱 하나만 볼 때 목록을 작게).
         /// </summary>
-        public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive)
+        public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null)
         {
             var result = new List<RawSeg>();
             var open = new Dictionary<string, RawSeg>(StringComparer.Ordinal);
@@ -58,6 +59,7 @@ namespace UsageTracker
                 if (pf.LastFlush > lastFlush) lastFlush = pf.LastFlush;
                 foreach (var r in pf.Records)
                 {
+                    if (keep != null && !keep(r.App)) continue;
                     if (r.Open)
                     {
                         open[OpenKey(r.Kind, r.Start, r.App)] = new RawSeg { Kind = r.Kind, AppId = r.App, Start = r.Start };
@@ -248,6 +250,54 @@ namespace UsageTracker
                 if (best > DateTime.MinValue) return best;
             }
             return null;
+        }
+
+        /// <summary>가장 오래된 기록 파일의 달 1일. 기록이 없으면 null.</summary>
+        public static DateTime? FirstMonth(string dir)
+        {
+            if (!Directory.Exists(dir)) return null;
+            DateTime? best = null;
+            foreach (var f in Directory.GetFiles(dir, SessionFormat.FilePattern))
+            {
+                string n = Path.GetFileNameWithoutExtension(f);   // sessions-YYYY-MM
+                DateTime m;
+                if (n.Length == 16 && DateTime.TryParseExact(n.Substring(9), "yyyy-MM", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out m) && (best == null || m < best.Value))
+                    best = m;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// 앱(묶음이면 여러 ID)의 [from, to) 활성(kind='A') 또는 실행(kind='R') 시간(초). 겹치는 구간은 한 번만 센다.
+        /// 통계 창 상세 패널의 "전체"·"최근 2주"용.
+        /// </summary>
+        public static double AppSeconds(string dir, ICollection<string> ids, char kind, DateTime from, DateTime to, DateTime now, bool recorderAlive)
+        {
+            var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            var segs = Read(dir, from, to, now, recorderAlive, set.Contains);
+            segs.RemoveAll(s => s.Kind != kind);
+            return UnionSeconds(segs);
+        }
+
+        /// <summary>
+        /// 날짜별 사용 시간에서 [from, to) 중 minSeconds 이상 쓴 날 수와, 그런 날이 가장 길게 이어진 일수.
+        /// </summary>
+        public static int DaysUsed(IDictionary<DateTime, double> daily, DateTime from, DateTime to, double minSeconds, out int longestStreak)
+        {
+            int days = 0, run = 0;
+            longestStreak = 0;
+            for (var d = from.Date; d < to; d = d.AddDays(1))
+            {
+                double v;
+                if (daily != null && daily.TryGetValue(d, out v) && v >= minSeconds)
+                {
+                    days++; run++;
+                    if (run > longestStreak) longestStreak = run;
+                }
+                else run = 0;
+            }
+            return days;
         }
 
         public static double UnionSeconds(List<RawSeg> list)

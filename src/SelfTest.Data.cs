@@ -156,5 +156,49 @@ namespace UsageTracker
             True("저장한 값 그대로", q.HasBounds && q.X == 100 && q.Y == 50 && q.W == 900 && q.H == 600 && q.Maximized
                 && q.Split == 420 && q.Period == 2 && q.SortCol == 0 && q.SortAsc && q.ShowHidden && q.FavOnly);
         }
+
+        static void T47_AppCard()
+        {
+            string dir = NewDir();
+            var u = new UTF8Encoding(false);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 2, 1)),
+                "V\t1\r\n" +
+                "A\t2026-02-10 10:00:00\t2026-02-10 11:00:00\ta.exe\r\n" +
+                "A\t2026-02-10 11:00:00\t2026-02-10 11:30:00\tb.exe\r\n" +
+                "F\t2026-02-10 11:30:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 3, 1)),
+                "V\t1\r\n" +
+                "A\t2026-03-01 09:00:00\t2026-03-01 09:30:00\ta.exe\r\n" +
+                "A\t2026-03-02 09:00:00\t2026-03-02 09:00:30\ta.exe\r\n" +
+                "A\t2026-03-03 09:00:00\t2026-03-03 10:00:00\ta.exe\r\n" +
+                "A\t2026-03-04 09:00:00\t2026-03-04 09:05:00\ta.exe\r\n" +
+                "R\t2026-03-03 10:00:00\t2026-03-03 11:00:00\tcli:x.exe\r\n" +
+                "R\t2026-03-03 10:30:00\t2026-03-03 11:30:00\tcli:y.exe\r\n" +
+                "F\t2026-03-04 09:05:00\r\n", u);
+            var now = new DateTime(2026, 3, 20, 12, 0, 0);
+            var fm = UsageReader.FirstMonth(dir);
+            True("가장 오래된 기록 달", fm == new DateTime(2026, 2, 1));
+            var to = new DateTime(2026, 3, 21);
+            Near("전체 활성 (여러 달)", 3600 + 1800 + 30 + 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', fm.Value, to, now, false));
+            Near("묶음 전체 활성", 3600 + 1800 + 30 + 3600 + 300 + 1800, UsageReader.AppSeconds(dir, new[] { "a.exe", "b.exe" }, 'A', fm.Value, to, now, false));
+            Near("CLI 묶음 실행은 겹친 시간 한 번만", 5400, UsageReader.AppSeconds(dir, new[] { "cli:x.exe", "cli:y.exe" }, 'R', fm.Value, to, now, false));
+            Near("최근 기간만", 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', new DateTime(2026, 3, 3), new DateTime(2026, 3, 5), now, false));
+            var onlyB = UsageReader.Read(dir, fm.Value, to, now, false, id => id == "b.exe");
+            True("앱 필터로 읽기", onlyB.Count == 1 && onlyB[0].AppId == "b.exe");
+            True("기록 없는 폴더", UsageReader.FirstMonth(NewDir()) == null);
+
+            var daily = new Dictionary<DateTime, double>
+            {
+                { new DateTime(2026, 3, 1), 1800 }, { new DateTime(2026, 3, 2), 30 },
+                { new DateTime(2026, 3, 3), 3600 }, { new DateTime(2026, 3, 4), 300 },
+            };
+            int streak;
+            int days = UsageReader.DaysUsed(daily, new DateTime(2026, 3, 1), new DateTime(2026, 3, 8), 60, out streak);
+            True("1분 이상 쓴 날 3일, 최장 연속 2일", days == 3 && streak == 2);
+            days = UsageReader.DaysUsed(daily, new DateTime(2026, 3, 1), new DateTime(2026, 3, 8), 0, out streak);
+            True("기준 0이면 4일 연속", days == 4 && streak == 4);
+            days = UsageReader.DaysUsed(null, new DateTime(2026, 3, 1), new DateTime(2026, 3, 8), 60, out streak);
+            True("기록 없으면 0일", days == 0 && streak == 0);
+        }
     }
 }
