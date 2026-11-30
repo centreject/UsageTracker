@@ -134,6 +134,7 @@ namespace UsageTracker.Ui
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             catalog = new AppCatalog(dataDir);
+            excludedIds = new HashSet<string>(new Settings(dataDir).Exclude, StringComparer.OrdinalIgnoreCase);
             List<RawSeg> segs;
             bool readFailed = false;
             try { segs = UsageReader.Read(dataDir, from, to, now, recorderAlive); }

@@ -40,6 +40,7 @@ namespace UsageTracker.Ui
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         ToolStripMenuItem miRename, miHide, miFavorite, miMerge, miUnmerge, miExclude, miDelete;
         AppCatalog catalog;
+        HashSet<string> excludedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IconCache icons;
         readonly ImageList images = new ImageList { ColorDepth = ColorDepth.Depth32Bit };
         Period period = Period.Day;
@@ -53,6 +54,7 @@ namespace UsageTracker.Ui
         bool uninstalled;
 
         // 컨트롤
+        TableLayoutPanel rootLayout;
         readonly RadioButton[] tabs = new RadioButton[4];
         readonly Button prevBtn = new Themer.FlatButton(), nextBtn = new Themer.FlatButton(), todayBtn = new Themer.FlatButton();
         readonly Label periodLabel = new Label();
@@ -69,7 +71,7 @@ namespace UsageTracker.Ui
         readonly LinkLabel errorLink = new LinkLabel();
         DateTime todaySeen = DateTime.Today;
         readonly Timer refreshTimer = new Timer { Interval = 60000 };
-        readonly Font titleFont, boldFont;
+        Font titleFont, boldFont;
 
         /// <summary>처음 보여 줄 기간(0=일 1=주 2=월 3=년)과 선택할 앱. 화면 확인용 (--view=, --select=).</summary>
         public int InitialView;
@@ -86,8 +88,8 @@ namespace UsageTracker.Ui
             boldFont = new Font(Font, FontStyle.Bold);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1080, 760);
-            MinimumSize = new Size(780, 560);
+            Size = new Size(ScalePx(1080), ScalePx(760));
+            MinimumSize = new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(560), 680));
             BackColor = theme.Back;
             ForeColor = theme.Text;
             KeyPreview = true;
@@ -118,11 +120,21 @@ namespace UsageTracker.Ui
             Microsoft.Win32.UserPreferenceChangedEventHandler onPref = (s, e) =>
             {
                 if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+                if (!IsHandleCreated || IsDisposed) return;
                 if (Theme.SystemUsesDark() == theme.Dark) return;
-                BeginInvoke((Action)(() => { theme = Theme.FromSystem(); Themer.Apply(this, theme); Themer.TitleBar(this, theme); RefreshData(); }));
+                try { BeginInvoke((Action)(() => { if (IsDisposed) return; theme = Theme.FromSystem(); Themer.Apply(this, theme); Themer.TitleBar(this, theme); RefreshData(); })); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
             };
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += onPref;
-            FormClosed += (s, e) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= onPref;
+            FormClosed += (s, e) =>
+            {
+                Microsoft.Win32.SystemEvents.UserPreferenceChanged -= onPref;
+                refreshTimer.Dispose();
+                if (icons != null) icons.Dispose();
+                if (titleFont != null) titleFont.Dispose();
+                if (boldFont != null) boldFont.Dispose();
+            };
             // 지난번 창 상태 (위치·크기·탭·정렬·필터). 화면 밖이면 무시
             prefs = UiPrefs.Load(dataDir);
             if (prefs.HasBounds)
@@ -144,9 +156,14 @@ namespace UsageTracker.Ui
             Load += (s, e) =>
             {
                 Themer.TitleBar(this, theme);
-                // 상세 패널: 창 폭의 30% (240~330px). 저장한 경계가 지금 창에 맞으면 그대로
-                int detailW = Math.Max(240, Math.Min(330, split.Width * 3 / 10));
-                split.SplitterDistance = prefs.Split >= 300 && prefs.Split <= split.Width - 240 ? prefs.Split : Math.Max(300, split.Width - detailW);
+                // 상세 패널: 창 폭의 30% (배율 반영 240–330px). 저장한 경계가 지금 창에 맞으면 그대로
+                int detailMin = ScalePx(240), detailMax = ScalePx(330), listMin = ScalePx(300);
+                int detailW = Math.Max(detailMin, Math.Min(detailMax, split.Width * 3 / 10));
+                if (split.Width > 50)
+                {
+                    int target = prefs.Split >= listMin && prefs.Split <= split.Width - detailMin ? prefs.Split : Math.Max(listMin, split.Width - detailW);
+                    split.SplitterDistance = Math.Max(25, Math.Min(split.Width - 25, target));
+                }
                 showHiddenBox.Checked = prefs.ShowHidden;
                 favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
                 int view = InitialView > 0 ? InitialView : prefs.Period;
@@ -176,18 +193,30 @@ namespace UsageTracker.Ui
         /// <summary>이 창이 있는 모니터의 DPI (모니터별 배율 인식).</summary>
         int ScreenDpi() { return DeviceDpi; }
 
-        /// <summary>배율이 다른 모니터로 옮겼을 때: 글꼴·컨트롤은 WinForms가 맞추고, 직접 정한 픽셀 값(목록 열 너비·아이콘)은 여기서 맞춘다.</summary>
+        int ScalePx(int px) { return (int)Math.Round(px * ScreenDpi() / 96.0); }
+
+        /// <summary>배율이 다른 모니터로 옮겼을 때: 글꼴·컨트롤은 WinForms가 맞추고, 직접 정한 픽셀 값(글꼴·목록 열·그래프 높이·아이콘)은 여기서 맞춘다.</summary>
         void OnDpiRescale(int oldDpi, int newDpi)
         {
             if (oldDpi <= 0 || newDpi <= 0 || oldDpi == newDpi) return;
             double r = (double)newDpi / oldDpi;
+            var oldTitle = titleFont; var oldBold = boldFont;
+            titleFont = new Font(Font.FontFamily, Font.Size * 1.5f, FontStyle.Bold);
+            boldFont = new Font(Font, FontStyle.Bold);
+            periodLabel.Font = boldFont;
+            if (rootLayout != null && rootLayout.RowStyles.Count > 3)
+                rootLayout.RowStyles[3].Height = (float)Math.Round(200 * newDpi / 96.0);
             for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
             int iconSize = (int)Math.Round(16 * newDpi / 96.0);
+            var oldIcons = icons;
             icons = new IconCache(iconSize);
             images.Images.Clear();
             images.ImageSize = new Size(iconSize, iconSize);
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
             RefreshData();
+            if (oldIcons != null) oldIcons.Dispose();
+            if (oldTitle != null) oldTitle.Dispose();
+            if (oldBold != null) oldBold.Dispose();
         }
 
     }

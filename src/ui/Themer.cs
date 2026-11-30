@@ -36,7 +36,8 @@ namespace UsageTracker.Ui
             else if (c is LinkLabel)
             {
                 var l = (LinkLabel)c;
-                l.LinkColor = t.Accent; l.ActiveLinkColor = t.Accent; l.VisitedLinkColor = t.Accent;
+                var lc = c.Tag as string == "danger" ? Danger(t) : t.Accent;
+                l.LinkColor = lc; l.ActiveLinkColor = lc; l.VisitedLinkColor = lc;
             }
             else if (c is Label)
             {

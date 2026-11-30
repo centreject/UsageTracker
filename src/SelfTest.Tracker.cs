@@ -434,5 +434,64 @@ namespace UsageTracker
             t2.SeedTodayUsed(env.Now(), SessionWriter.TodayUsedSeconds(dir, env.Now()));
             Near("다시 시작해도 이어짐", 60, t2.TodayUsedSeconds());
         }
+
+        static void T43_WatchAfterExceptionAndPause()
+        {
+            // 주 모니터에서 전체 화면 시청(600초) 뒤 종료, 곧바로 보조 모니터 영상(v.exe)으로 넘어갈 때
+            // 주 모니터 시청 시간이 마지막 입력(100초)까지 되감겨 지워지지 않아야 한다
+            var env = NewEnv(); string dir = NewDir();
+            env.Fg = "a.exe"; env.Full = true;
+            var t = NewTracker(env, dir);
+            TicksTo(env, t, 100); env.At(100);
+            TicksTo(env, t, 600);                 // 600초 주기까지 a.exe 전체 화면
+            env.Full = false;
+            env.Audio.Add("v.exe"); env.Watched = "v.exe";
+            TicksTo(env, t, 720);                 // 660초 주기에서 보조 모니터 시청 전환 → 600초부터 v.exe
+            t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("주 모니터 시청(600초) 보존", 600, Get(s.Active, "a.exe"));
+            Near("보조 모니터 시청(600-720초) 기록", 120, Get(s.Active, "v.exe"));
+
+            // 보조 모니터 시청 중 일시정지하면 watchApp이 비워져 재개 시 오래된 watchApp으로 복귀하지 않음
+            var env2 = NewEnv(); string dir2 = NewDir();
+            env2.Fg = "a.exe"; env2.Audio.Add("v.exe"); env2.Watched = "v.exe";
+            var t2 = NewTracker(env2, dir2);
+            env2.At(100);
+            TicksTo(env2, t2, 500);
+            True("보조 모니터 시청 진입", t2.NeedsIdlePoll && !t2.IsIdle);
+            env2.T = 500; t2.SetPause(15);
+            True("일시정지 시 시청 상태 해제", !t2.NeedsIdlePoll);
+            env2.Audio.Clear(); env2.Watched = null;
+            env2.T = 560; t2.SetPause(0);         // 타이머 자동 재개(입력 없음)
+            env2.T = 620; t2.Shutdown();
+            var s2 = Sum(dir2, env2.Base);
+            Near("재개 후에는 맨 앞 앱(a.exe) 기록", 160, Get(s2.Active, "a.exe"));
+        }
+
+        static void T45_WatchBoundaryFloor()
+        {
+            // 1) 일시정지 자동 재개 직후 active가 비어 있을 때(작업 표시줄·제외 앱), 보조 모니터 시청이 일시정지 구간으로 되감기지 않아야 한다
+            var env = NewEnv(); string dir = NewDir();
+            env.Fg = null;
+            var t = NewTracker(env, dir);
+            env.At(100); t.SetPause(3);
+            TicksTo(env, t, 280);                 // 100–280초 일시정지 (정상 1분 주기 유지, 공백 없음)
+            t.SetPause(0);                        // 280초 입력 없이 자동 재개
+            env.Audio.Add("v.exe"); env.Watched = "v.exe";
+            TicksTo(env, t, 420);                 // 420초 주기에서 idleMs=320초이지만 재개 시각(280) 이전으로 되감지 않음
+            t.Shutdown();
+            Near("일시정지 구간 미침범: 재개(280) 뒤 140초만 기록", 140, Get(Sum(dir, env.Base).Active, "v.exe"));
+
+            // 2) 자정 분할 직후 active가 비어 있을 때, 보조 모니터 시청이 전날로 되감기지 않아야 한다
+            var env2 = NewEnv(23, 57); string dir2 = NewDir();
+            env2.Fg = null;
+            var t2 = NewTracker(env2, dir2);
+            env2.At(0);
+            env2.Audio.Add("v.exe"); env2.Watched = "v.exe";
+            TicksTo(env2, t2, 300);               // 180초(00:00) 자정 분할, 300초(00:02) idleMs=300초 → 00:00부터만 v.exe
+            t2.Shutdown();
+            Near("자정 이전(전날) 미침범", 0, Get(Sum(dir2, env2.Base).Active, "v.exe"));
+            Near("자정 이후(오늘) 120초만 기록", 120, Get(Sum(dir2, env2.Base.AddDays(1)).Active, "v.exe"));
+        }
     }
 }
