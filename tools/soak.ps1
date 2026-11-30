@@ -99,7 +99,7 @@ foreach ($r in $recs) {
 }
 $c = $g['candidate']; $ref = $g['reference']
 $dh = $c.Dh; $dc = $c.Dc; $how = 'absolute'
-if ($ref -ne $null) { $dh = $c.Dh - [math]::Max(0, $ref.Dh); $dc = $c.Dc - [math]::Max(0, $ref.Dc); $how = 'beyond reference' }
+if ($ref -ne $null) { $dh = $c.Dh - [math]::Max(0.0, [double]$ref.Dh); $dc = $c.Dc - [math]::Max(0.0, [double]$ref.Dc); $how = 'beyond reference' }
 "Handle growth ($how): {0:N1} (limit {1})  {2}" -f $dh, $MaxHandleGrowth, $(if ($dh -le $MaxHandleGrowth) { 'PASS' } else { $fail++; 'FAIL' })
 "Commit growth ($how): {0:N2} MB (limit {1})  {2}" -f $dc, $MaxCommitGrowthMB, $(if ($dc -le $MaxCommitGrowthMB) { 'PASS' } else { $fail++; 'FAIL' })
 foreach ($r in $recs) {
