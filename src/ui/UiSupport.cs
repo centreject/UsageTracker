@@ -433,18 +433,10 @@ namespace UsageTracker.Ui
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     }
 
-    /// <summary>ListView 머리글에 정렬 화살표를 표시한다.</summary>
+    /// <summary>ListView 머리글(OwnerDraw)을 다시 그리게 한다.</summary>
     static class SortArrow
     {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct HDITEM
-        {
-            public uint mask; public int cxy; public IntPtr pszText; public IntPtr hbm; public int cchTextMax;
-            public int fmt; public IntPtr lParam; public int iImage; public int iOrder; public uint type; public IntPtr pvFilter; public uint state;
-        }
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-        [DllImport("user32.dll", EntryPoint = "SendMessage")] static extern IntPtr SendHd(IntPtr h, uint msg, IntPtr w, ref HDITEM l);
-
         [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h, IntPtr rect, bool erase);
 
         /// <summary>머리글을 직접 그릴 때(OwnerDraw) 정렬이 바뀌면 다시 그리게 한다.</summary>
@@ -452,19 +444,6 @@ namespace UsageTracker.Ui
         {
             IntPtr header = SendMessage(lv.Handle, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
             if (header != IntPtr.Zero) InvalidateRect(header, IntPtr.Zero, true);
-        }
-
-        public static void Set(ListView lv, int column, bool ascending)
-        {
-            IntPtr header = SendMessage(lv.Handle, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
-            for (int i = 0; i < lv.Columns.Count; i++)
-            {
-                var item = new HDITEM { mask = 0x4 /*HDI_FORMAT*/ };
-                SendHd(header, 0x120B /*HDM_GETITEMW*/, (IntPtr)i, ref item);
-                item.fmt &= ~(0x400 | 0x200);
-                if (i == column) item.fmt |= ascending ? 0x400 /*HDF_SORTUP*/ : 0x200 /*HDF_SORTDOWN*/;
-                SendHd(header, 0x120C /*HDM_SETITEMW*/, (IntPtr)i, ref item);
-            }
         }
     }
 }

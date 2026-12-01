@@ -25,7 +25,7 @@ namespace UsageTracker
     sealed class RealEnv : IEnv
     {
         readonly AppResolver apps;
-        Dictionary<uint, string> pathCache = new Dictionary<uint, string>();
+        Dictionary<uint, AppResolver.ProcMeta> pathCache = new Dictionary<uint, AppResolver.ProcMeta>();
 
         public RealEnv(AppResolver apps) { this.apps = apps; }
 
@@ -43,7 +43,7 @@ namespace UsageTracker
 
         public HashSet<string> AudioApps()
         {
-            pathCache = new Dictionary<uint, string>();   // 주기 작업마다 새로 (pid 재사용 대비)
+            pathCache = new Dictionary<uint, AppResolver.ProcMeta>();   // 주기 작업마다 새로 (pid 재사용 대비)
             var heard = new List<string>();
             foreach (uint pid in Audio.ActivePids())
             {
@@ -57,42 +57,56 @@ namespace UsageTracker
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var cache = pathCache;
+            // 프로세스 스냅숏을 한 번만 떠서 CLI 판정·보호 프로세스 이름 폴백·실행기 캐시 정리에 공유한다
+            List<CliApps.Proc> procs = null;
+            Dictionary<uint, string> snapExes = null;
+            try
+            {
+                procs = CliApps.Snapshot(out snapExes);
+                apps.PruneHostCache(snapExes);
+            }
+            catch (Exception ex) { ErrorLog.Write("cli", ex); }
+
             var windowPids = new HashSet<uint>();   // 보이는 창이 하나라도 있는 프로세스 (CLI에서 뺀다)
             Native.EnumWindows((h, l) =>
             {
-                if (Native.IsWindowVisible(h)) windowPids.Add(Native.WindowPid(h));
-                if (!Native.IsWindowVisible(h) || Native.GetWindow(h, Native.GW_OWNER) != IntPtr.Zero) return true;
+                if (!Native.IsWindowVisible(h)) return true;
+                uint pid = Native.WindowPid(h);
+                windowPids.Add(pid);
+                if (Native.GetWindow(h, Native.GW_OWNER) != IntPtr.Zero) return true;
                 if ((Native.GetWindowLong(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) != 0) return true;
                 if (Native.GetWindowTextLength(h) == 0) return true;
                 int cloaked;
                 if (Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && (cloaked & Native.DWM_CLOAKED_APP) != 0) return true;
 
-                uint pid = Native.WindowPid(h);
                 if (Native.ClassName(h) == "ApplicationFrameWindow")
                 {
                     uint inner = AppResolver.InnerUwpPid(h, pid);
                     if (inner == 0) return true;
                     pid = inner;
                 }
-                string id = apps.RunningApp(pid, h, cache);
+                string id = apps.RunningApp(pid, h, cache, snapExes);
                 if (id != null) set.Add(id);
                 return true;
             }, IntPtr.Zero);
 
             // 터미널 안의 CLI 도구 (창이 없어서 위에서는 안 잡힌다)
-            try
+            if (procs != null)
             {
-                foreach (uint pid in CliApps.Pick(CliApps.Snapshot(), windowPids))
+                try
                 {
-                    try
+                    foreach (uint pid in CliApps.Pick(procs, windowPids))
                     {
-                        string id = apps.CliApp(pid, cache);
-                        if (id != null) set.Add(id);
+                        try
+                        {
+                            string id = apps.CliApp(pid, cache, snapExes);
+                            if (id != null) set.Add(id);
+                        }
+                        catch (Exception ex) { ErrorLog.Write("cli", ex); }
                     }
-                    catch (Exception ex) { ErrorLog.Write("cli", ex); }
                 }
+                catch (Exception ex) { ErrorLog.Write("cli", ex); }
             }
-            catch (Exception ex) { ErrorLog.Write("cli", ex); }
             return set;
         }
 

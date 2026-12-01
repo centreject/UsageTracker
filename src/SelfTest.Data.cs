@@ -229,5 +229,57 @@ namespace UsageTracker
             True("AtomicFile 덮어쓰기 성공 및 .tmp 미잔류",
                 File.ReadAllText(cfg, u) == "k=2\r\n" && Directory.GetFiles(dir, "*.tmp").Length == 0);
         }
+
+        static void T55_PerfStatsAndSnapshot()
+        {
+            // 1) UsageReader.AppStats: 1회 읽기로 전체·최근 2주·마지막 사용이 기존 개별 호출과 일치
+            string dir = NewDir();
+            var u = new UTF8Encoding(false);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 2, 1)),
+                "V\t1\r\n" +
+                "A\t2026-02-10 10:00:00\t2026-02-10 11:00:00\ta.exe\r\n" +
+                "F\t2026-02-10 11:00:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 3, 1)),
+                "V\t1\r\n" +
+                "A\t2026-03-10 09:00:00\t2026-03-10 09:30:00\ta.exe\r\n" +
+                "O\tA\t2026-03-20 11:50:00\ta.exe\r\n" +
+                "F\t2026-03-20 11:55:00\r\n", u);
+            var fm = UsageReader.FirstMonth(dir);
+            var now = new DateTime(2026, 3, 20, 12, 0, 0);
+            var recentFrom = new DateTime(2026, 3, 7);
+            var tomorrow = new DateTime(2026, 3, 21);
+            double all, recent; DateTime? last;
+            UsageReader.AppStats(dir, new[] { "a.exe" }, 'A', fm, recentFrom, tomorrow, now, true, out all, out recent, out last);
+            Near("AppStats 전체(살아 있음)", 3600 + 1800 + 600, all);
+            Near("AppStats 최근 2주(살아 있음)", 1800 + 600, recent);
+            True("AppStats 마지막 사용 = now", last == now);
+
+            UsageReader.AppStats(dir, new[] { "a.exe" }, 'A', fm, recentFrom, tomorrow, now, false, out all, out recent, out last);
+            Near("AppStats 전체(꺼짐)", 3600 + 1800 + 300, all);
+            Near("AppStats 최근 2주(꺼짐)", 1800 + 300, recent);
+            True("AppStats 마지막 사용 = 마지막 저장 시각", last == new DateTime(2026, 3, 20, 11, 55, 0));
+
+            // 2) Summarize(collectTimeline: false): ActiveSegments는 비우고 FirstActive·LastActive·합계는 유지
+            var segs = UsageReader.Read(dir, new DateTime(2026, 2, 1), tomorrow, now, false);
+            var withTl = UsageReader.Summarize(segs, id => id, new DateTime(2026, 2, 1), tomorrow, true);
+            var noTl = UsageReader.Summarize(segs, id => id, new DateTime(2026, 2, 1), tomorrow, false);
+            True("collectTimeline=false면 ActiveSegments 비움", withTl.ActiveSegments.Count == 3 && noTl.ActiveSegments.Count == 0);
+            True("FirstActive·LastActive 일치",
+                noTl.FirstActive == new DateTime(2026, 2, 10, 10, 0, 0) && noTl.LastActive == new DateTime(2026, 3, 20, 11, 55, 0));
+            Near("활성 합계 일치", Get(withTl.Active, "a.exe"), Get(noTl.Active, "a.exe"));
+
+            // 3) ProcessPath 생성 시각 반환 및 스냅숏 exe 폴백
+            uint selfPid = (uint)Process.GetCurrentProcess().Id;
+            Dictionary<uint, string> snapExes;
+            CliApps.Snapshot(out snapExes);
+            True("스냅숏 전체 사전에 자기 PID 포함", snapExes.ContainsKey(selfPid));
+            long createTime;
+            string selfPath = AppResolver.ProcessPath(selfPid, out createTime, snapExes);
+            True("자기 PID 경로·생성 시각 조회", !string.IsNullOrEmpty(selfPath) && createTime > 0);
+            var fakeSnap = new Dictionary<uint, string> { { uint.MaxValue - 1, "protected.exe" } };
+            long fakeCt;
+            True("OpenProcess 실패 시 스냅숏 exe 폴백",
+                AppResolver.ProcessPath(uint.MaxValue - 1, out fakeCt, fakeSnap) == "protected.exe" && fakeCt == 0);
+        }
     }
 }

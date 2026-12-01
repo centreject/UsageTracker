@@ -57,6 +57,7 @@ namespace UsageTracker.Ui
         bool recorderAlive;
         bool uninstalled;
         bool inDialog;
+        bool loading;
 
         // 컨트롤
         TableLayoutPanel rootLayout;
@@ -174,13 +175,18 @@ namespace UsageTracker.Ui
                     int target = prefs.Split >= listMin && prefs.Split <= split.Width - detailMin ? prefs.Split : Math.Max(listMin, split.Width - detailW);
                     split.SplitterDistance = Math.Max(25, Math.Min(split.Width - 25, target));
                 }
-                showHiddenBox.Checked = prefs.ShowHidden;
-                favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
-                runningBox.Checked = prefs.ShowRunning;
-                int view = InitialView > 0 ? InitialView : prefs.Period;
-                if (view > 0 && view < 4) tabs[view].Checked = true;   // RefreshData 호출됨
-                else RefreshData();
-                if (InitialSearch != null) searchBox.Text = InitialSearch;
+                loading = true;
+                try
+                {
+                    showHiddenBox.Checked = prefs.ShowHidden;
+                    favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
+                    runningBox.Checked = prefs.ShowRunning;
+                    int view = InitialView > 0 ? InitialView : prefs.Period;
+                    if (view > 0 && view < 4) tabs[view].Checked = true;
+                    if (InitialSearch != null) searchBox.Text = InitialSearch;
+                }
+                finally { loading = false; }
+                RefreshData();
                 if (InitialSelect != null) SelectKey(InitialSelect);
             };
         }

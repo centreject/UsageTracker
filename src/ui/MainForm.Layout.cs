@@ -47,7 +47,7 @@ namespace UsageTracker.Ui
                     var r = (RadioButton)s;
                     r.ForeColor = r.Checked ? Color.White : theme.Text;
                     r.FlatAppearance.MouseOverBackColor = r.Checked ? theme.Accent : theme.Track;
-                    if (r.Checked) { period = (Period)r.Tag; RefreshData(); }
+                    if (r.Checked) { period = (Period)r.Tag; if (!loading) RefreshData(); }
                 };
                 rb.ForeColor = rb.Checked ? Color.White : theme.Text;
                 tabs[i] = rb;
@@ -56,12 +56,12 @@ namespace UsageTracker.Ui
             showHiddenBox.Text = "숨긴 항목 보기";
             showHiddenBox.AutoSize = true;
             showHiddenBox.Margin = new Padding(14, 7, 0, 0);
-            showHiddenBox.CheckedChanged += (s, e) => { showHidden = showHiddenBox.Checked; RefreshData(); };
+            showHiddenBox.CheckedChanged += (s, e) => { showHidden = showHiddenBox.Checked; if (!loading) RefreshData(); };
             filterBar.Controls.Add(showHiddenBox);
             favOnlyBox.Text = "★ 즐겨찾기만";
             favOnlyBox.AutoSize = true;
             favOnlyBox.Margin = new Padding(12, 7, 0, 0);
-            favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; Populate(SelectedKeys()); OnSelection(); };
+            favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; if (!loading) { Populate(SelectedKeys()); OnSelection(); } };
             filterBar.Controls.Add(favOnlyBox);
             runningBox.Text = "실행 시간 열";
             runningBox.AutoSize = true;
@@ -71,7 +71,7 @@ namespace UsageTracker.Ui
             searchBox.Width = ScalePx(200);
             searchBox.BorderStyle = BorderStyle.FixedSingle;   // 굵은 입체 테두리가 다크에서 튀지 않게
             searchBox.Margin = new Padding(0, 4, 0, 0);
-            searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); Populate(SelectedKeys()); OnSelection(); };
+            searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); if (!loading) { Populate(SelectedKeys()); OnSelection(); } };
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { searchBox.Clear(); e.Handled = e.SuppressKeyPress = true; } };
             searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, "앱 검색 (Ctrl+F)");
             filterBar.Controls.Add(searchBox);
@@ -311,8 +311,8 @@ namespace UsageTracker.Ui
             if (e.ColumnIndex == 0)
             {
                 int sz = images.ImageSize.Width;
-                int iconIndex = images.Images.IndexOfKey(row.Key);
-                if (iconIndex >= 0) e.Graphics.DrawImage(images.Images[iconIndex], r.X + 4, r.Y + (r.Height - sz) / 2, sz, sz);
+                var img = icons.Get(row.Key, PathOf(row.Key));
+                if (img != null) e.Graphics.DrawImage(img, r.X + 4, r.Y + (r.Height - sz) / 2, sz, sz);
                 // 아이콘 옆 별 자리: 즐겨찾기면 노란 별 (자리는 항상 비워 둬서 이름 줄이 맞는다)
                 var star = new Rectangle(r.X + sz + 8, r.Y, StarWidth, r.Height);
                 if (row.Favorite)

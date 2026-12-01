@@ -99,12 +99,11 @@ namespace UsageTracker.Ui
                 AddField("PC 켜짐", Fmt.Short(sum.PcOn));
                 AddField("실제 사용", Fmt.Short(sum.PcUsed));
                 // 아무것도 고르지 않았을 때 비어 보인다는 피드백: 처음·마지막 사용 시각과 많이 쓴 앱 3개
-                if (sum.ActiveSegments.Count > 0)
+                if (sum.FirstActive < DateTime.MaxValue)
                 {
-                    DateTime firstUse = sum.ActiveSegments.Min(s => s.Start), lastUse = sum.ActiveSegments.Max(s => s.End);
                     bool isDay = period == Period.Day;
-                    AddField("처음 사용", FormatPeriodEdge(firstUse, sum.From, isDay));
-                    AddField("마지막 사용", FormatPeriodEdge(lastUse, sum.From, isDay));
+                    AddField("처음 사용", FormatPeriodEdge(sum.FirstActive, sum.From, isDay));
+                    AddField("마지막 사용", FormatPeriodEdge(sum.LastActive, sum.From, isDay));
                 }
                 var top = rows.Where(r => r.Key != HiddenKey && !r.Hidden && r.Active > 0).OrderByDescending(r => r.Active).Take(3).ToList();
                 if (top.Count > 0)
@@ -125,9 +124,9 @@ namespace UsageTracker.Ui
                     AddField("이 기간 실행", row.Running > 0 ? Fmt.Long(row.Running) : "–");
                 }
                 AddHeader("숨긴 항목 " + hiddenInPeriod.Count + "개");
-                foreach (var k in hiddenInPeriod.OrderByDescending(k => { double v; sumKeys.Active.TryGetValue(k, out v); return v; }))
+                foreach (var k in hiddenInPeriod.OrderByDescending(k => { double v; hiddenActive.TryGetValue(k, out v); return v; }))
                 {
-                    double a; sumKeys.Active.TryGetValue(k, out a);
+                    double a; hiddenActive.TryGetValue(k, out a);
                     AddField(catalog.DisplayName(k), Fmt.Long(a));
                 }
                 AddNote("두 번 누르거나 '숨긴 항목 보기'를 켜면 하나씩 볼 수 있습니다. 오른쪽 클릭으로 모두 숨김 해제하거나 기록을 지울 수 있습니다.");
@@ -167,20 +166,25 @@ namespace UsageTracker.Ui
                     }
                 }
 
-                // 스팀의 "총 플레이 시간"처럼, 보고 있는 기간과 상관없는 전체·최근 2주 기록
+                // 스팀의 "총 플레이 시간"처럼, 보고 있는 기간과 상관없는 전체·최근 2주 기록 (1회 읽기 + 새로 고침 내 캐시)
                 AddHeader("전체 기록");
                 DateTime nowT = DateTime.Now, tomorrow = DateTime.Today.AddDays(1);
-                double all = firstMonth == null ? 0 : UsageReader.AppSeconds(dataDir, ids, kind, firstMonth.Value, tomorrow, nowT, recorderAlive);
-                double recent = UsageReader.AppSeconds(dataDir, ids, kind, DateTime.Today.AddDays(-13), tomorrow, nowT, recorderAlive);
-                AddField("전체 " + verb, all > 0 ? Fmt.Short(all) : "–");
-                AddField("최근 2주 " + verb, recent > 0 ? Fmt.Short(recent) : "–");
+                AppStatCache st;
+                if (!appStatCache.TryGetValue(key, out st))
+                {
+                    double all, recent; DateTime? last;
+                    UsageReader.AppStats(dataDir, ids, kind, firstMonth, DateTime.Today.AddDays(-13), tomorrow, nowT, recorderAlive, out all, out recent, out last);
+                    st = new AppStatCache { All = all, Recent = recent, Last = last };
+                    appStatCache[key] = st;
+                }
+                AddField("전체 " + verb, st.All > 0 ? Fmt.Short(st.All) : "–");
+                AddField("최근 2주 " + verb, st.Recent > 0 ? Fmt.Short(st.Recent) : "–");
 
                 DateTime first = DateTime.MaxValue;
                 foreach (var id in ids) { AppInfo a; if (catalog.Info.TryGetValue(id, out a) && a.FirstSeen > DateTime.MinValue && a.FirstSeen < first) first = a.FirstSeen; }
                 if (first < DateTime.MaxValue) AddField("처음 기록", first.ToString("yyyy-MM-dd HH:mm"));
-                var last = UsageReader.LastUsed(dataDir, ids, DateTime.Now, cli ? 'R' : 'A', recorderAlive);
-                AddField(cli ? "마지막 실행" : "마지막 사용", last == null ? "–"
-                    : (last.Value >= DateTime.Now.AddMinutes(-1) && recorderAlive ? (cli ? "지금 실행 중" : "지금 사용 중") : last.Value.ToString("yyyy-MM-dd HH:mm")));
+                AddField(cli ? "마지막 실행" : "마지막 사용", st.Last == null ? "–"
+                    : (st.Last.Value >= nowT.AddMinutes(-1) && recorderAlive ? (cli ? "지금 실행 중" : "지금 사용 중") : st.Last.Value.ToString("yyyy-MM-dd HH:mm")));
                 if (ids.Count > 0 && ids.TrueForAll(id => excludedIds.Contains(id)))
                     AddNote("앞으로 기록하지 않는 앱입니다. 설정 → 기록 제외에서 다시 기록하게 할 수 있습니다.");
                 if (cli) AddNote("터미널 안에서 실행된 프로그램입니다. 사용(활성) 시간은 터미널 창에 쌓이고, 여기에는 실행 시간만 기록됩니다.");

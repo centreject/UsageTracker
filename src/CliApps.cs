@@ -80,7 +80,15 @@ namespace UsageTracker
         /// </summary>
         public static List<Proc> Snapshot()
         {
+            Dictionary<uint, string> unused;
+            return Snapshot(out unused);
+        }
+
+        /// <summary>Snapshot과 같되, 세션 필터 전 전체 프로세스 exe 이름 사전(allExes)도 함께 채워 중복 스냅숏을 막는다.</summary>
+        public static List<Proc> Snapshot(out Dictionary<uint, string> allExes)
+        {
             var list = new List<Proc>();
+            allExes = new Dictionary<uint, string>();
             uint mySession;
             if (!ProcessIdToSessionId((uint)Native.GetCurrentProcessId(), out mySession)) mySession = uint.MaxValue;
             IntPtr snap = Native.CreateToolhelp32Snapshot(0x2 /*TH32CS_SNAPPROCESS*/, 0);
@@ -91,6 +99,7 @@ namespace UsageTracker
                 if (!Native.Process32First(snap, ref e)) return list;
                 do
                 {
+                    allExes[e.th32ProcessID] = e.szExeFile;
                     uint s;
                     // 다른 세션이면 뺀다. 세션을 못 읽는 프로세스(보호 프로세스 등)는 셸·도구가 아니므로 함께 빠져도 된다
                     if (mySession != uint.MaxValue && (!ProcessIdToSessionId(e.th32ProcessID, out s) || s != mySession)) continue;

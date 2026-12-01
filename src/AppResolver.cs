@@ -38,11 +38,15 @@ namespace UsageTracker
             "MultitaskingViewFrame", "ForegroundStaging", "TaskListThumbnailWnd", "#32768"
         };
 
+        public struct ProcMeta { public string Path; public long CreateTime; }
+        sealed class HostCacheEntry { public long CreateTime; public Tuple<string, string> Target; }
+
         readonly uint ownPid = (uint)Native.GetCurrentProcessId();
         // CLI 도구 판정에서 자기 exe를 빼는 데 쓴다 (창 있는 앱 집계에서는 통계 창도 센다)
         readonly string ownExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
         readonly Dictionary<string, AppInfo> known;                       // ID → 정보 (appinfo.tsv)
         readonly Dictionary<string, AppInfo> byPath = new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<uint, HostCacheEntry> hostCache = new Dictionary<uint, HostCacheEntry>();   // 실행기(node·python 등) PID별 명령줄 결과 캐시 (생성 시각으로 PID 재사용 구분)
         readonly List<AppInfo> newApps = new List<AppInfo>();
 
         public AppResolver(Dictionary<string, AppInfo> knownApps)
@@ -57,7 +61,17 @@ namespace UsageTracker
         {
             known.Clear();
             byPath.Clear();
+            hostCache.Clear();
             newApps.Clear();
+        }
+
+        /// <summary>종료된 프로세스의 실행기 명령줄 캐시를 정리한다 (1분 주기 스냅숏 기준).</summary>
+        public void PruneHostCache(Dictionary<uint, string> alivePids)
+        {
+            if (hostCache.Count == 0 || alivePids == null) return;
+            var dead = new List<uint>();
+            foreach (var pid in hostCache.Keys) if (!alivePids.ContainsKey(pid)) dead.Add(pid);
+            foreach (var pid in dead) hostCache.Remove(pid);
         }
 
         public string NameOf(string id)
@@ -76,54 +90,59 @@ namespace UsageTracker
             string cls = Native.ClassName(hwnd);
             if (cls == "Progman" || cls == "WorkerW") return Desktop();
 
-            string path = PathOf(pid, hwnd, cls);
+            long createTime;
+            string path = PathOf(pid, hwnd, cls, out createTime);
             if (path == null) return null;   // 통계 창(같은 exe의 화면 모드)도 보는 동안은 활성으로 센다. 기록 모드 자신(ownPid)만 뺀다
             string exe = System.IO.Path.GetFileName(path);
             if (ShellExes.Contains(exe)) return null;
             if (exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) && ExplorerShellClasses.Contains(cls)) return null;
-            return Register(path, pid);
+            return Register(path, pid, createTime);
         }
 
         /// <summary>실행 시간 집계용 앱 ID. explorer.exe·시스템 화면·기록 모드 자신은 null (통계 창은 셈).</summary>
-        public string RunningApp(uint pid, IntPtr hwnd, Dictionary<uint, string> pathCache)
+        public string RunningApp(uint pid, IntPtr hwnd, Dictionary<uint, ProcMeta> pathCache, Dictionary<uint, string> snapExes = null)
         {
             if (pid == 0 || pid == ownPid) return null;
-            string path;
-            if (!pathCache.TryGetValue(pid, out path))
+            ProcMeta meta;
+            if (!pathCache.TryGetValue(pid, out meta))
             {
-                path = ProcessPath(pid);
-                pathCache[pid] = path;
+                long ct;
+                string p = ProcessPath(pid, out ct, snapExes);
+                meta = new ProcMeta { Path = p, CreateTime = ct };
+                pathCache[pid] = meta;
             }
-            if (path == null) return null;
-            string exe = System.IO.Path.GetFileName(path);
+            if (meta.Path == null) return null;
+            string exe = System.IO.Path.GetFileName(meta.Path);
             if (ShellExes.Contains(exe) || exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return null;
-            return Register(path, pid);
+            return Register(meta.Path, pid, meta.CreateTime);
         }
 
         /// <summary>
         /// 터미널에서 실행 중인 CLI 도구의 앱 ID. 창 있는 앱과 섞이지 않게 "cli:" 접두어를 붙인다
         /// (예: Claude CLI의 claude.exe와 Claude 데스크톱 앱의 claude.exe를 구분).
         /// </summary>
-        public string CliApp(uint pid, Dictionary<uint, string> pathCache = null)
+        public string CliApp(uint pid, Dictionary<uint, ProcMeta> pathCache = null, Dictionary<uint, string> snapExes = null)
         {
             if (pid == 0 || pid == ownPid) return null;
-            string path;
-            if (pathCache == null || !pathCache.TryGetValue(pid, out path))
+            ProcMeta meta;
+            if (pathCache == null || !pathCache.TryGetValue(pid, out meta))
             {
-                path = ProcessPath(pid);
-                if (pathCache != null) pathCache[pid] = path;
+                long ct;
+                string p = ProcessPath(pid, out ct, snapExes);
+                meta = new ProcMeta { Path = p, CreateTime = ct };
+                if (pathCache != null) pathCache[pid] = meta;
             }
-            if (path == null || IsSelf(path)) return null;
-            string exeName = System.IO.Path.GetFileName(path);
+            if (meta.Path == null || IsSelf(meta.Path)) return null;
+            string exeName = System.IO.Path.GetFileName(meta.Path);
             bool isHost = HostApps.IsHost(exeName);
-            Tuple<string, string> target = isHost ? HostApps.Target(exeName, HostApps.CommandLine(pid)) : null;
+            Tuple<string, string> target = isHost ? HostTarget(exeName, pid, meta.CreateTime) : null;
             string id = target != null
                 ? "cli:" + exeName.ToLowerInvariant() + ":" + target.Item1.ToLowerInvariant()
                 : "cli:" + exeName.ToLowerInvariant();
             AppInfo a;
             if (!known.TryGetValue(id, out a))
             {
-                string hostOrApp = ReadName(path);
+                string hostOrApp = ReadName(meta.Path);
                 string name;
                 if (target != null)
                 {
@@ -134,7 +153,7 @@ namespace UsageTracker
                 {
                     name = hostOrApp + " (CLI)";
                 }
-                a = new AppInfo { Id = id, Name = name, Path = path, FirstSeen = DateTime.Now };
+                a = new AppInfo { Id = id, Name = name, Path = meta.Path, FirstSeen = DateTime.Now };
                 known[id] = a;
                 newApps.Add(a);
             }
@@ -166,13 +185,13 @@ namespace UsageTracker
             return DesktopId;
         }
 
-        string Register(string path, uint pid)
+        string Register(string path, uint pid, long createTime)
         {
             AppInfo a;
             string exeName = System.IO.Path.GetFileName(path);
             if (pid != 0 && HostApps.IsHost(exeName))
             {
-                string hostId = RegisterHost(path, exeName, pid);
+                string hostId = RegisterHost(path, exeName, pid, createTime);
                 if (hostId != null) return hostId;
             }
             if (byPath.TryGetValue(path, out a)) return a.Id;
@@ -197,9 +216,9 @@ namespace UsageTracker
         }
 
         /// <summary>실행기 exe(java·python 등)는 실행 대상별 ID: "python.exe:bot.py". 대상을 못 찾으면 null (exe 단위로 기록).</summary>
-        string RegisterHost(string hostPath, string exeName, uint pid)
+        string RegisterHost(string hostPath, string exeName, uint pid, long createTime)
         {
-            var target = HostApps.Target(exeName, HostApps.CommandLine(pid));
+            var target = HostTarget(exeName, pid, createTime);
             if (target == null) return null;
             string id = exeName.ToLowerInvariant() + ":" + target.Item1.ToLowerInvariant();
             AppInfo a;
@@ -212,6 +231,19 @@ namespace UsageTracker
                 newApps.Add(a);
             }
             return a.Id;
+        }
+
+        Tuple<string, string> HostTarget(string exeName, uint pid, long createTime)
+        {
+            if (createTime != 0)
+            {
+                HostCacheEntry ce;
+                if (hostCache.TryGetValue(pid, out ce) && ce.CreateTime == createTime) return ce.Target;
+                var t = HostApps.Target(exeName, HostApps.CommandLine(pid));
+                hostCache[pid] = new HostCacheEntry { CreateTime = createTime, Target = t };
+                return t;
+            }
+            return HostApps.Target(exeName, HostApps.CommandLine(pid));
         }
 
         /// <summary>
@@ -300,14 +332,14 @@ namespace UsageTracker
         }
 
         /// <summary>창의 실제 프로세스 경로. UWP(ApplicationFrameHost)는 안쪽 앱 프로세스를 찾는다.</summary>
-        string PathOf(uint pid, IntPtr hwnd, string cls)
+        string PathOf(uint pid, IntPtr hwnd, string cls, out long createTime)
         {
             if (cls == "ApplicationFrameWindow")
             {
                 uint inner = InnerUwpPid(hwnd, pid);
                 if (inner != 0) pid = inner;
             }
-            return ProcessPath(pid);
+            return ProcessPath(pid, out createTime, null);
         }
 
         public static uint InnerUwpPid(IntPtr frame, uint framePid)
@@ -325,17 +357,28 @@ namespace UsageTracker
         /// <summary>프로세스 exe 경로. 열 수 없는 보호 프로세스는 exe 파일명만 돌려준다.</summary>
         public static string ProcessPath(uint pid)
         {
+            long ct;
+            return ProcessPath(pid, out ct, null);
+        }
+
+        internal static string ProcessPath(uint pid, out long createTime, Dictionary<uint, string> snapExes)
+        {
+            createTime = 0;
             IntPtr h = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
             if (h != IntPtr.Zero)
             {
                 try
                 {
+                    long exit, kernel, user;
+                    if (!Native.GetProcessTimes(h, out createTime, out exit, out kernel, out user)) createTime = 0;
                     var sb = new StringBuilder(1024);
                     int size = sb.Capacity;
                     if (Native.QueryFullProcessImageName(h, 0, sb, ref size)) return sb.ToString();
                 }
                 finally { Native.CloseHandle(h); }
             }
+            string exe;
+            if (snapExes != null && snapExes.TryGetValue(pid, out exe)) return exe;
             return ExeNameFromSnapshot(pid);
         }
 
