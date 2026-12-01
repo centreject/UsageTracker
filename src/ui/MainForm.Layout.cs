@@ -154,7 +154,13 @@ namespace UsageTracker.Ui
             timeline.Dock = DockStyle.Fill;
             timeline.Theme = theme;
             timeline.Margin = new Padding(0, 0, 0, 6);
-            timeline.SegmentClicked += SelectKey;
+            // 구간을 누르면 그 앱 선택, 이미 그 앱만 선택돼 있으면 선택 해제 (목록에서 같은 줄을 다시 누를 때와 같게)
+            timeline.SegmentClicked += k =>
+            {
+                var sel = SelectedKeys();
+                if (sel.Count == 1 && string.Equals(sel[0], k, StringComparison.OrdinalIgnoreCase)) list.SelectedItems.Clear();
+                else SelectKey(k);
+            };
             hourly.BarClicked += h => { if (period == Period.Day) timeline.ShowRange(anchor.Date.AddHours(h), anchor.Date.AddHours(h + 1)); };
             timeline.ColorOf = ColorOf;
             timeline.IconOf = k => k == HiddenKey ? null : icons.Get(k, PathOf(k));
