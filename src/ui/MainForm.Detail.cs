@@ -112,7 +112,8 @@ namespace UsageTracker.Ui
                     AddHeader("많이 쓴 앱");
                     foreach (var r in top) AddAppRow(r.Key, Fmt.Short(r.Active));
                 }
-                AddNote("목록에서 앱을 고르면 자세한 정보와 시간대별 사용이 표시됩니다.");
+                // 안내 문구는 앱이 없을 때만: 일 보기에서는 타임라인 때문에 패널이 짧아 맨 아래 문구가 잘렸다 (많이 쓴 앱은 눌러서 고를 수 있어 안내가 없어도 된다)
+                else AddNote("목록에서 앱을 고르면 자세한 정보와 시간대별 사용이 표시됩니다.");
             }
             else if (key == HiddenKey)
             {
