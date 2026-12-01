@@ -10,10 +10,12 @@
 # relative to the reference: a step that the reference shows too is the environment, not a leak.
 #
 # Pass: growth after warm-up (beyond the reference's) within limits, no errors, still running, clean exit.
-# Usage: .\tools\soak.ps1 [-Minutes 24] [-Exe <candidate>] [-Reference <exe> | -NoReference]
+# Usage: .\tools\soak.ps1 [-Minutes 12] [-Exe <candidate>] [-Reference <exe> | -NoReference]
 #        exit code = number of failed checks
+# Default 12 min = about 12 h: the recorder normally runs from logon to logoff on one day (longest observed
+# process lifetime 6 h, 2026-11), so a full day of uptime is not assumed.
 # (ASCII only: Windows PowerShell 5.1 reads BOM-less scripts as the ANSI code page.)
-param([int]$Minutes = 24, [string]$Exe = "$PSScriptRoot\..\bin\UsageTracker.exe",
+param([int]$Minutes = 12, [string]$Exe = "$PSScriptRoot\..\bin\UsageTracker.exe",
       [string]$Reference = (Join-Path $env:LOCALAPPDATA 'Programs\UsageTracker\UsageTracker.exe'), [switch]$NoReference,
       [int]$MaxHandleGrowth = 15, [double]$MaxCommitGrowthMB = 1.5)
 $ErrorActionPreference = 'Stop'
