@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -54,10 +52,23 @@ namespace UsageTracker.Ui
             var bold = new Font(Font, FontStyle.Bold);
             FormClosed += (s, e) => bold.Dispose();
 
+            BuildRecordSection(root, bold);
+            BuildUpdateSection(root, bold);
+            BuildExcludeSection(root, bold);
+            BuildDataSection(root, bold);
+            BuildButtons(root);
+
+            Controls.Add(root);
+            Themer.Apply(this, theme);
+            Load += (s, e) => Themer.TitleBar(this, theme);
+        }
+
+        void BuildRecordSection(TableLayoutPanel root, Font bold)
+        {
             root.Controls.Add(Header("기록", bold));
             var idleRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 2) };
             idleRow.Controls.Add(new Label { Text = "자리 비움 기준", AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
-            idle.Width = S(70);
+            idle.Width = UiScale.Px(this, 70);
             idle.Value = settings.IdleMinutes;
             idleRow.Controls.Add(idle);
             idleRow.Controls.Add(new Label { Text = "분 동안 입력이 없으면", AutoSize = true, Margin = new Padding(6, 6, 0, 0) });
@@ -75,7 +86,10 @@ namespace UsageTracker.Ui
             if (devMode) root.Controls.Add(Note("시험용 데이터 폴더로 실행 중이므로 자동 시작은 바꿀 수 없습니다."));
             else if (winOff && settings.AutoStart)
                 root.Controls.Add(Note("Windows 설정 → 앱 → 시작 앱에서 꺼 둔 상태입니다. 여기서 켜고 저장하면 다시 켜집니다."));
+        }
 
+        void BuildUpdateSection(TableLayoutPanel root, Font bold)
+        {
             root.Controls.Add(Header("업데이트", bold));
             updateCheck.Checked = settings.UpdateCheck;
             root.Controls.Add(updateCheck);
@@ -93,36 +107,42 @@ namespace UsageTracker.Ui
             root.Controls.Add(Note("현재 v" + Updater.CurrentVersion().ToString(3)
                 + (st.LastCheck == DateTime.MinValue ? "" : " · 마지막 확인 " + st.LastCheck.ToString("yyyy-MM-dd"))
                 + ". 확인할 때 GitHub에서 버전 정보만 받습니다. 새 버전이 있으면 설치할지 묻습니다."));
+        }
 
+        void BuildExcludeSection(TableLayoutPanel root, Font bold)
+        {
             // 기록 제외: 목록에서 고른 앱을 다시 기록하게 할 수 있다 (저장할 때 적용)
             root.Controls.Add(Header("기록 제외", bold));
             excluded = settings.Exclude;
             if (excluded.Count == 0)
-                root.Controls.Add(Note("기록하지 않는 앱이 없습니다. 통계 창 목록에서 앱을 오른쪽 클릭 → '앞으로 기록하지 않기'로 지정합니다."));
-            else
             {
-                var catalog = new AppCatalog(dataDir);
-                excludeList.Width = S(300);
-                excludeList.Height = Math.Min(6, excluded.Count) * excludeList.ItemHeight + S(6);
-                foreach (var id in excluded) excludeList.Items.Add(new ExcludeItem { Id = id, Name = catalog.DisplayName(id) });
-                excludeList.BackColor = theme.Dark ? theme.Panel : Color.White;
-                excludeList.ForeColor = theme.Text;
-                excludeList.Margin = new Padding(0, 0, 0, 4);
-                root.Controls.Add(excludeList);
-                var include = new Button { Text = "선택한 앱 다시 기록", AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
-                include.Click += (s, e) =>
-                {
-                    var sel = new List<object>();
-                    foreach (var o in excludeList.SelectedItems) sel.Add(o);
-                    if (sel.Count > 0) excludeChanged = true;
-                    foreach (var o in sel) excludeList.Items.Remove(o);
-                };
-                root.Controls.Add(include);
-                root.Controls.Add(Note("지난 기록은 남아 있습니다. 저장하면 바로 적용됩니다."));
+                root.Controls.Add(Note("기록하지 않는 앱이 없습니다. 통계 창 목록에서 앱을 오른쪽 클릭 → '앞으로 기록하지 않기'로 지정합니다."));
+                return;
             }
+            var catalog = new AppCatalog(dataDir);
+            excludeList.Width = UiScale.Px(this, 300);
+            excludeList.Height = Math.Min(6, excluded.Count) * excludeList.ItemHeight + UiScale.Px(this, 6);
+            foreach (var id in excluded) excludeList.Items.Add(new ExcludeItem { Id = id, Name = catalog.DisplayName(id) });
+            excludeList.BackColor = theme.Dark ? theme.Panel : Color.White;
+            excludeList.ForeColor = theme.Text;
+            excludeList.Margin = new Padding(0, 0, 0, 4);
+            root.Controls.Add(excludeList);
+            var include = new Button { Text = "선택한 앱 다시 기록", AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+            include.Click += (s, e) =>
+            {
+                var sel = new List<object>();
+                foreach (var o in excludeList.SelectedItems) sel.Add(o);
+                if (sel.Count > 0) excludeChanged = true;
+                foreach (var o in sel) excludeList.Items.Remove(o);
+            };
+            root.Controls.Add(include);
+            root.Controls.Add(Note("지난 기록은 남아 있습니다. 저장하면 바로 적용됩니다."));
+        }
 
+        void BuildDataSection(TableLayoutPanel root, Font bold)
+        {
             root.Controls.Add(Header("데이터", bold));
-            var folder = new LinkLabel { Text = dataDir, AutoSize = true, MaximumSize = new Size(S(420), 0), Margin = new Padding(0, 0, 0, 4) };
+            var folder = new LinkLabel { Text = dataDir, AutoSize = true, MaximumSize = new Size(UiScale.Px(this, 420), 0), Margin = new Padding(0, 0, 0, 4) };
             folder.LinkClicked += (s, e) => { try { Process.Start("explorer.exe", "\"" + dataDir + "\""); } catch { } };
             root.Controls.Add(folder);
             root.Controls.Add(Note("기록은 이 PC에만 저장되고, 네트워크로 보내지 않습니다. 창 제목은 저장하지 않습니다. (업데이트 확인 때만 GitHub에서 버전 정보를 받습니다.)"));
@@ -135,25 +155,22 @@ namespace UsageTracker.Ui
             uninstall.Click += (s, e) => PrepareUninstall();
             root.Controls.Add(uninstall);
             root.Controls.Add(Note("자동 시작 등록을 지우고 기록 프로그램을 종료합니다. 그다음 프로그램 폴더를 지우면 됩니다."));
+        }
 
+        void BuildButtons(TableLayoutPanel root)
+        {
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0) };
-            var save = new Button { Text = "저장", AutoSize = true, MinimumSize = new Size(S(80), S(30)) };
-            var close = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(S(80), S(30)) };
+            var save = new Button { Text = "저장", AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 80), UiScale.Px(this, 30)) };
+            var close = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 80), UiScale.Px(this, 30)) };
             save.Click += (s, e) => { Save(); Close(); };
             // 트레이 "설정..."은 이 창을 단독 창(Application.Run)으로 띄운다. 그때는 DialogResult만으로 닫히지 않으므로 직접 닫는다 (Esc도 이 버튼)
             close.Click += (s, e) => Close();
             buttons.Controls.Add(close);
             buttons.Controls.Add(save);
             root.Controls.Add(buttons);
-
-            Controls.Add(root);
             AcceptButton = save;
             CancelButton = close;
-            Themer.Apply(this, theme);
-            Load += (s, e) => Themer.TitleBar(this, theme);
         }
-
-        int S(int px) { return (int)Math.Round(px * DeviceDpi / 96.0); }
 
         static Label Header(string text, Font f)
         {
@@ -162,7 +179,7 @@ namespace UsageTracker.Ui
 
         Label Note(string text)
         {
-            return new Label { Text = text, AutoSize = true, Tag = "subtle", MaximumSize = new Size(S(420), 0), Margin = new Padding(0, 2, 0, 2) };
+            return new Label { Text = text, AutoSize = true, Tag = "subtle", MaximumSize = new Size(UiScale.Px(this, 420), 0), Margin = new Padding(0, 2, 0, 2) };
         }
 
         void Save()

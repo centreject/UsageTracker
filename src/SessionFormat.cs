@@ -43,5 +43,19 @@ namespace UsageTracker
 
         /// <summary>저장 시점 줄: F, 시각.</summary>
         public static bool IsFlush(string[] p) { return p.Length == 2 && p[0] == FlushTag; }
+
+        /// <summary>TSV 필드에 탭·줄바꿈이 섞여 열이 깨지지 않게 공백으로 바꾼다.</summary>
+        public static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
+
+        /// <summary>시간(초)을 "3시간 25분" 형식으로 바꾼다. 1분 미만이면 subMinuteText를 돌려준다.</summary>
+        public static string FormatMinutes(double sec, string zeroText, string subMinuteText)
+        {
+            if (sec <= 0) return zeroText;
+            if (sec < 60) return subMinuteText;
+            long m = (long)(sec / 60), h = m / 60;
+            m %= 60;
+            if (h == 0) return m + "분";
+            return m == 0 ? h + "시간" : h + "시간 " + m + "분";
+        }
     }
 }

@@ -4,8 +4,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -26,7 +24,15 @@ namespace UsageTracker.Ui
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(root);
 
-            // 1. 기간 탭과 이동
+            BuildTopBar(root);
+            BuildTimeline(root);
+            BuildListAndDetail(root);
+            BuildCharts(root);
+            BuildBottomBar(root);
+        }
+
+        void BuildTopBar(TableLayoutPanel root)
+        {
             var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 3, Margin = new Padding(0, 0, 0, 6) };
             var filterBar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0), Dock = DockStyle.Fill };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -73,7 +79,7 @@ namespace UsageTracker.Ui
             searchBox.Margin = new Padding(0, 4, 0, 0);
             searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); if (!loading) { Populate(SelectedKeys()); OnSelection(); } };
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { searchBox.Clear(); e.Handled = e.SuppressKeyPress = true; } };
-            searchBox.HandleCreated += (s, e) => SendMessage(searchBox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, "앱 검색 (Ctrl+F)");
+            searchBox.HandleCreated += (s, e) => Native.SendMessage(searchBox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, "앱 검색 (Ctrl+F)");
             filterBar.Controls.Add(searchBox);
             filterBar.Controls.SetChildIndex(searchBox, 0);   // 검색칸을 맨 앞에
             top.Controls.Add(tabBar, 0, 0);
@@ -149,8 +155,10 @@ namespace UsageTracker.Ui
             top.Controls.Add(warnBand, 0, 2);
             top.SetColumnSpan(warnBand, 2);
             root.Controls.Add(top, 0, 0);
+        }
 
-            // 2. 타임라인
+        void BuildTimeline(TableLayoutPanel root)
+        {
             timeline.Dock = DockStyle.Fill;
             timeline.Theme = theme;
             timeline.Margin = new Padding(0, 0, 0, 6);
@@ -165,8 +173,10 @@ namespace UsageTracker.Ui
             timeline.ColorOf = ColorOf;
             timeline.IconOf = k => k == HiddenKey ? null : icons.Get(k, PathOf(k));
             root.Controls.Add(timeline, 0, 1);
+        }
 
-            // 3. 목록 + 상세
+        void BuildListAndDetail(TableLayoutPanel root)
+        {
             split.Dock = DockStyle.Fill;
             split.FixedPanel = FixedPanel.Panel2;
             split.BackColor = theme.Border;
@@ -211,12 +221,11 @@ namespace UsageTracker.Ui
             list.BackColor = theme.Back;
             list.ForeColor = theme.Text;
             // 열 너비는 픽셀이라 배율에 맞춰 키운다 (정렬 화살표가 굵은 글씨로 붙어도 잘리지 않게)
-            double colK = ScreenDpi() / 96.0;
-            list.Columns.Add("이름", (int)(300 * colK));
-            list.Columns.Add("활성 시간", (int)(110 * colK), HorizontalAlignment.Right);
-            runningColWidth = (int)(110 * colK);
+            list.Columns.Add("이름", ScalePx(300));
+            list.Columns.Add("활성 시간", ScalePx(110), HorizontalAlignment.Right);
+            runningColWidth = ScalePx(110);
             list.Columns.Add("실행 시간", 0, HorizontalAlignment.Right);   // 기본 숨김: "실행 시간 열"을 켜면 넓힌다
-            list.Columns.Add("비율", (int)(150 * colK), HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
+            list.Columns.Add("비율", ScalePx(150), HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
             list.ColumnClick += (s, e) => SortBy(e.Column);
             // 숨긴 실행 시간 열은 머리글 경계를 끌어도 넓어지지 않게
             list.ColumnWidthChanging += (s, e) => { if (e.ColumnIndex == 2 && !showRunning) { e.Cancel = true; e.NewWidth = 0; } };
@@ -229,7 +238,7 @@ namespace UsageTracker.Ui
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
             });
             FormClosed += (s, e) => { headerTips.Dispose(); undoTip.Dispose(); };
-            list.SelectedIndexChanged += (s, e) => OnSelection();
+            list.SelectedIndexChanged += (s, e) => { if (!suppressSelect) OnSelection(); };
             list.Resize += (s, e) => { FitNameColumn(); FitNameColumnLater(); };
             list.ClientSizeChanged += (s, e) => FitNameColumnLater();   // 세로 스크롤바가 생기거나 없어질 때 (창 크기는 그대로)
             split.Panel1.Controls.Add(list);
@@ -244,8 +253,10 @@ namespace UsageTracker.Ui
             detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             split.Panel2.Controls.Add(detail);
             root.Controls.Add(split, 0, 2);
+        }
 
-            // 4. 시간대별 그래프
+        void BuildCharts(TableLayoutPanel root)
+        {
             charts.Dock = DockStyle.Fill;
             charts.ColumnCount = 2;
             charts.RowCount = 1;
@@ -261,8 +272,10 @@ namespace UsageTracker.Ui
             charts.Controls.Add(trend, 0, 0);
             charts.Controls.Add(hourly, 1, 0);
             root.Controls.Add(charts, 0, 3);
+        }
 
-            // 5. 요약
+        void BuildBottomBar(TableLayoutPanel root)
+        {
             var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = Padding.Empty };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -317,9 +330,6 @@ namespace UsageTracker.Ui
             if (r.Key != HiddenKey && ci.IndexOf(catalog.OriginalName(r.Key), search, CompareOptions.IgnoreCase) >= 0) return true;
             return false;
         }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, string l);
 
         /// <summary>목록 칸 그리기: 테마 색 배경·선택 색, 첫 칸은 아이콘 + 이름.</summary>
         void DrawCell(object sender, DrawListViewSubItemEventArgs e)

@@ -8,6 +8,8 @@ namespace UsageTracker
     /// <summary>데이터 폴더 파일 읽기·쓰기 (기록 모드와 화면 모드가 같은 파일을 동시에 다룬다).</summary>
     static class AtomicFile
     {
+        public static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
         /// <summary>임시 파일에 쓴 뒤 바꿔치기해서, 도중에 꺼져도 파일이 깨지지 않게 한다.</summary>
         public static void WriteAllText(string path, string text)
         {
@@ -15,7 +17,7 @@ namespace UsageTracker
             string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             try
             {
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                File.WriteAllText(tmp, text, Utf8NoBom);
                 if (File.Exists(path)) File.Replace(tmp, path, null);
                 else File.Move(tmp, path);
             }

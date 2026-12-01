@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -8,11 +7,6 @@ namespace UsageTracker.Ui
     /// <summary>화면 모드 진입점. 창을 닫으면 프로세스가 끝나 메모리를 모두 돌려준다.</summary>
     static class UiApp
     {
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
-        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-
         public static int Run(string dataDir, string[] args)
         {
             Recorder.DataDir = dataDir;
@@ -84,11 +78,11 @@ namespace UsageTracker.Ui
 
         static void Activate(string title)
         {
-            IntPtr h = FindWindow(null, title);
+            IntPtr h = Native.FindWindow(null, title);
             if (h != IntPtr.Zero)
             {
-                if (IsIconic(h)) ShowWindow(h, 9 /*SW_RESTORE*/);
-                SetForegroundWindow(h);
+                if (Native.IsIconic(h)) Native.ShowWindow(h, 9 /*SW_RESTORE*/);
+                Native.SetForegroundWindow(h);
             }
         }
     }

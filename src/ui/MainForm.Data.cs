@@ -1,11 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -14,57 +10,10 @@ namespace UsageTracker.Ui
     partial class MainForm
     {
 
-        void PeriodRange(out DateTime from, out DateTime to)
-        {
-            switch (period)
-            {
-                case Period.Week:
-                    int diff = ((int)anchor.DayOfWeek + 6) % 7;   // 월요일 시작
-                    from = anchor.Date.AddDays(-diff); to = from.AddDays(7); break;
-                case Period.Month:
-                    from = new DateTime(anchor.Year, anchor.Month, 1); to = from.AddMonths(1); break;
-                case Period.Year:
-                    from = new DateTime(anchor.Year, 1, 1); to = from.AddYears(1); break;
-                default:
-                    from = anchor.Date; to = from.AddDays(1); break;
-            }
-        }
-
-        bool IsCurrentPeriod()
-        {
-            DateTime from, to;
-            PeriodRange(out from, out to);
-            return DateTime.Now >= from && DateTime.Now < to;
-        }
-
-        void MovePeriod(int dir)
-        {
-            switch (period)
-            {
-                case Period.Week: anchor = anchor.AddDays(7 * dir); break;
-                case Period.Month: anchor = anchor.AddMonths(dir); break;
-                case Period.Year: anchor = anchor.AddYears(dir); break;
-                default: anchor = anchor.AddDays(dir); break;
-            }
-            if (anchor > DateTime.Today) anchor = DateTime.Today;
-            RefreshData();
-        }
-
-        string PeriodText(DateTime from, DateTime to)
-        {
-            var ko = CultureInfo.GetCultureInfo("ko-KR");
-            switch (period)
-            {
-                case Period.Week:
-                    var last = to.AddDays(-1);
-                    string end = last.Month == from.Month ? last.Day + "일" : last.Month + "월 " + last.Day + "일";
-                    return from.ToString("yyyy년 M월 d일", ko) + " – " + end;
-                case Period.Month: return from.ToString("yyyy년 M월", ko);
-                case Period.Year: return from.ToString("yyyy년", ko);
-                default:
-                    return from.ToString("yyyy년 M월 d일 (ddd)", ko) + (from == DateTime.Today ? " · 오늘" : "");
-            }
-        }
+        void PeriodRange(out DateTime from, out DateTime to) { PeriodCalc.Range(period, anchor, out from, out to); }
+        bool IsCurrentPeriod() { return PeriodCalc.IsCurrent(period, anchor, DateTime.Now); }
+        void MovePeriod(int dir) { anchor = PeriodCalc.Move(period, anchor, dir, DateTime.Today); RefreshData(); }
+        string PeriodText(DateTime from, DateTime to) { return PeriodCalc.Text(period, from, to, DateTime.Today); }
 
         readonly Dictionary<Period, int> periodWidth = new Dictionary<Period, int>();
 
@@ -108,65 +57,13 @@ namespace UsageTracker.Ui
             return key == HiddenKey ? "숨긴 앱 (" + hiddenInPeriod.Count + "개)" : catalog.DisplayName(key);
         }
 
-        /// <summary>
-        /// 앱 색: 아이콘의 주된 색에 가장 가까운 팔레트 색 (노란 아이콘이면 노랑). 날짜·기간이 바뀌어도 같은 앱은 같은 색.
-        /// 아이콘이 무채색이면 예전처럼 앱마다 정한 색. 아이콘 색이 같은 앱끼리는 색이 겹칠 수 있어 타임라인에 아이콘을 함께 그린다.
-        /// </summary>
-        Color ColorOf(string key)
-        {
-            if (key == HiddenKey) return theme.Subtle;
-            if (AppCatalog.IsGroup(key))
-            {
-                // 묶음은 가장 먼저 기록된 앱의 색
-                string first = null; int best = int.MaxValue;
-                foreach (var m in catalog.Members(key)) { int s = catalog.SlotOf(m); if (s < best) { best = s; first = m; } }
-                if (first != null) key = first;
-            }
-            int idx;
-            if (colorIndex == null) BuildColorIndex();
-            return colorIndex.TryGetValue(key, out idx) ? theme.Palette[idx] : theme.SlotColor(catalog.SlotOf(key));
-        }
-
-        // 팔레트 번호만 기억한다 (고정 기준 팔레트로 배정해 다크·라이트 테마가 바뀌어도 같은 번호의 색). 새 앱이 생길 때만 다시 정한다.
-        Dictionary<string, int> colorIndex;
+        readonly AppColorIndex colorIndex = new AppColorIndex();
         DateTime? firstMonth, firstRecord;
 
-        bool NeedsColorRebuild()
+        /// <summary>앱 색: 아이콘 주된 색 기반 고정 팔레트 색.</summary>
+        Color ColorOf(string key)
         {
-            if (colorIndex == null || colorIndex.Count != catalog.Info.Count) return true;
-            foreach (var id in catalog.Info.Keys) if (!colorIndex.ContainsKey(id)) return true;
-            return false;
-        }
-
-        /// <summary>
-        /// 앱마다 고정 색을 정한다. 처음 기록된 순서대로, 아직 덜 쓰인 팔레트 색 중 아이콘의 주된 색에 가장 가까운 것을 준다.
-        /// 그래서 먼저 기록된 앱들끼리는 색이 겹치지 않고(팔레트 8색), 노란 아이콘은 되도록 노랑을 받는다.
-        /// 순서가 기록 순서라 날짜·기간이 바뀌어도 같은 앱은 같은 색. 무채색 아이콘은 가장 덜 쓰인 색을 차례로.
-        /// </summary>
-        void BuildColorIndex()
-        {
-            colorIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var palette = Theme.ReferencePalette;
-            var uses = new int[palette.Length];
-            foreach (var id in catalog.Info.Keys.OrderBy(k => catalog.SlotOf(k)))
-            {
-                double hue = icons.DominantHue(id, PathOf(id));
-                int least = uses.Min(), best = -1; double bestD = double.MaxValue;
-                for (int i = 0; i < palette.Length; i++)
-                {
-                    if (uses[i] != least) continue;
-                    double d = double.IsNaN(hue) ? i : HueDistance(hue, palette[i].GetHue());
-                    if (d < bestD) { bestD = d; best = i; }
-                }
-                uses[best]++;
-                colorIndex[id] = best;
-            }
-        }
-
-        static double HueDistance(double a, double b)
-        {
-            double d = Math.Abs(a - b) % 360;
-            return d > 180 ? 360 - d : d;
+            return colorIndex.ColorOf(key, HiddenKey, catalog, theme, id => icons.DominantHue(id, PathOf(id)));
         }
 
         /// <summary>선택에 "숨긴 앱" 줄이 있으면 그 안의 숨긴 항목들로 펼친다.</summary>
@@ -193,7 +90,7 @@ namespace UsageTracker.Ui
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             appStatCache.Clear();
             catalog = new AppCatalog(dataDir);
-            if (NeedsColorRebuild()) colorIndex = null;
+            colorIndex.Sync(catalog);
             firstMonth = UsageReader.FirstMonth(dataDir);
             firstRecord = UsageReader.FirstRecord(dataDir, firstMonth);
             excludedIds = new HashSet<string>(new Settings(dataDir).Exclude, StringComparer.OrdinalIgnoreCase);
@@ -288,44 +185,50 @@ namespace UsageTracker.Ui
                 shown.Add(r);
             }
 
+            suppressSelect = true;
             list.BeginUpdate();
-            // 줄과 순서가 그대로면(1분마다 시간만 바뀌는 새로 고침) 글자만 고친다: 지우고 다시 넣으면 목록이 깜빡이고 선택도 풀렸다 다시 잡힌다
             bool sameRows = list.Items.Count == shown.Count;
-            for (int i = 0; sameRows && i < shown.Count; i++)
-                sameRows = string.Equals(((Row)list.Items[i].Tag).Key, shown[i].Key, StringComparison.OrdinalIgnoreCase);
-            if (!sameRows) list.Items.Clear();
-            for (int i = 0; i < shown.Count; i++)
+            try
             {
-                var r = shown[i];
-                string name = r.Hidden && r.Key != HiddenKey ? r.Name + " (숨김)" : r.Name;
-                string active = r.Active > 0 ? Fmt.Short(r.Active) : "–";
-                string running = r.Running > 0 ? Fmt.Short(r.Running) : "–";
-                string ratio = r.Active > 0 ? Fmt.Pct(r.Ratio) : "–";
-                Color fore = r.Hidden ? theme.Subtle : list.ForeColor;
-                if (sameRows)
+                // 줄과 순서가 그대로면(1분마다 시간만 바뀌는 새로 고침) 글자만 고친다: 지우고 다시 넣으면 목록이 깜빡이고 선택도 풀렸다 다시 잡힌다
+                for (int i = 0; sameRows && i < shown.Count; i++)
+                    sameRows = string.Equals(((Row)list.Items[i].Tag).Key, shown[i].Key, StringComparison.OrdinalIgnoreCase);
+                if (!sameRows) list.Items.Clear();
+                for (int i = 0; i < shown.Count; i++)
                 {
-                    var item = list.Items[i];
-                    item.Tag = r;
-                    if (item.Text != name) item.Text = name;
-                    if (item.ForeColor != fore) item.ForeColor = fore;
-                    if (item.SubItems[1].Text != active) item.SubItems[1].Text = active;
-                    if (item.SubItems[2].Text != running) item.SubItems[2].Text = running;
-                    if (item.SubItems[3].Text != ratio) item.SubItems[3].Text = ratio;
-                    bool sel = keepSet.Contains(r.Key);
-                    if (item.Selected != sel) item.Selected = sel;
-                    continue;
+                    var r = shown[i];
+                    string name = r.Hidden && r.Key != HiddenKey ? r.Name + " (숨김)" : r.Name;
+                    string active = r.Active > 0 ? Fmt.Short(r.Active) : "–";
+                    string running = r.Running > 0 ? Fmt.Short(r.Running) : "–";
+                    string ratio = r.Active > 0 ? Fmt.Pct(r.Ratio) : "–";
+                    Color fore = r.Hidden ? theme.Subtle : list.ForeColor;
+                    if (sameRows)
+                    {
+                        var item = list.Items[i];
+                        item.Tag = r;
+                        if (item.Text != name) item.Text = name;
+                        if (item.ForeColor != fore) item.ForeColor = fore;
+                        if (item.SubItems[1].Text != active) item.SubItems[1].Text = active;
+                        if (item.SubItems[2].Text != running) item.SubItems[2].Text = running;
+                        if (item.SubItems[3].Text != ratio) item.SubItems[3].Text = ratio;
+                        bool sel = keepSet.Contains(r.Key);
+                        if (item.Selected != sel) item.Selected = sel;
+                        continue;
+                    }
+                    var added = new ListViewItem(name) { Tag = r };
+                    if (r.Hidden) added.ForeColor = theme.Subtle;
+                    added.SubItems.Add(active);
+                    added.SubItems.Add(running);
+                    added.SubItems.Add(ratio);
+                    list.Items.Add(added);
+                    if (keepSet.Contains(r.Key)) added.Selected = true;
                 }
-                if (!images.Images.ContainsKey(r.Key))
-                    images.Images.Add(r.Key, icons.Get(r.Key, PathOf(r.Key)));
-                var added = new ListViewItem(name, r.Key) { Tag = r };
-                if (r.Hidden) added.ForeColor = theme.Subtle;
-                added.SubItems.Add(active);
-                added.SubItems.Add(running);
-                added.SubItems.Add(ratio);
-                list.Items.Add(added);
-                if (keepSet.Contains(r.Key)) added.Selected = true;
             }
-            list.EndUpdate();
+            finally
+            {
+                list.EndUpdate();
+                suppressSelect = false;
+            }
             if (sameRows) list.Invalidate();   // 비율 막대(직접 그림)는 글자가 같아도 길이가 바뀔 수 있다
             SortArrow.RepaintHeader(list);
             FitNameColumn();
@@ -346,12 +249,23 @@ namespace UsageTracker.Ui
 
         void SelectKey(string key)
         {
-            foreach (ListViewItem item in list.Items)
+            suppressSelect = true;
+            list.BeginUpdate();
+            try
             {
-                bool match = string.Equals(((Row)item.Tag).Key, key, StringComparison.OrdinalIgnoreCase);
-                item.Selected = match;
-                if (match) { item.EnsureVisible(); item.Focused = true; }
+                foreach (ListViewItem item in list.Items)
+                {
+                    bool match = string.Equals(((Row)item.Tag).Key, key, StringComparison.OrdinalIgnoreCase);
+                    if (item.Selected != match) item.Selected = match;
+                    if (match) { item.EnsureVisible(); item.Focused = true; }
+                }
             }
+            finally
+            {
+                list.EndUpdate();
+                suppressSelect = false;
+            }
+            OnSelection();
             list.Focus();
         }
 

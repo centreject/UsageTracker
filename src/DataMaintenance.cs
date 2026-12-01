@@ -20,10 +20,9 @@ namespace UsageTracker
             int removed = 0;
             foreach (var f in Directory.GetFiles(dir, SessionFormat.FilePattern))
             {
-                var lines = AtomicFile.ReadAllLinesShared(f);
                 var sb = new StringBuilder();
                 int before = removed;
-                foreach (var line in lines)
+                foreach (var line in AtomicFile.ReadLinesShared(f))
                 {
                     var p = line.Split('\t');
                     bool drop = (SessionFormat.IsClosed(p) && IsAppKind(p[0][0]) && set.Contains(p[3]))

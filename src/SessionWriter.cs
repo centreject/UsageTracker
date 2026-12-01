@@ -89,7 +89,7 @@ namespace UsageTracker
         void Line(char kind, DateTime start, DateTime end, string appId)
         {
             Buf(start).Append(kind).Append('\t').Append(Fmt(start)).Append('\t').Append(Fmt(end))
-                .Append('\t').Append(Clean(appId ?? "-")).Append("\r\n");
+                .Append('\t').Append(SessionFormat.Clean(appId ?? "-")).Append("\r\n");
         }
 
         /// <summary>버퍼와 새로 열린 구간 표시, 저장 시점 표시를 파일에 덧붙인다.</summary>
@@ -99,7 +99,7 @@ namespace UsageTracker
             {
                 if (s.Logged) continue;
                 Buf(s.Start).Append(SessionFormat.OpenTag).Append('\t').Append(s.Kind).Append('\t').Append(Fmt(s.Start))
-                    .Append('\t').Append(Clean(s.AppId ?? "-")).Append("\r\n");
+                    .Append('\t').Append(SessionFormat.Clean(s.AppId ?? "-")).Append("\r\n");
                 s.Logged = true;
             }
             Buf(now).Append(SessionFormat.FlushTag).Append('\t').Append(Fmt(now)).Append("\r\n");
@@ -111,7 +111,7 @@ namespace UsageTracker
                 if (text.Length > 0)
                 {
                     if (!File.Exists(f)) text = SessionFormat.VersionTag + "\t" + SessionFormat.Version + "\r\n" + text;
-                    File.AppendAllText(f, text, new UTF8Encoding(false));
+                    File.AppendAllText(f, text, AtomicFile.Utf8NoBom);
                 }
                 pending.Remove(f);
             }
@@ -138,7 +138,7 @@ namespace UsageTracker
             DateTime lastFlush = DateTime.MinValue;
             foreach (var f in files)
             {
-                foreach (var line in AtomicFile.ReadAllLinesShared(f))
+                foreach (var line in AtomicFile.ReadLinesShared(f))
                 {
                     var p = line.Split('\t');
                     DateTime t;
@@ -167,7 +167,7 @@ namespace UsageTracker
             if (!File.Exists(f)) return 0;
             DateTime today = now.Date, tomorrow = today.AddDays(1);
             double sum = 0;
-            foreach (var line in AtomicFile.ReadAllLinesShared(f))
+            foreach (var line in AtomicFile.ReadLinesShared(f))
             {
                 if (line.Length < 2 || line[0] != 'U' || line[1] != '\t') continue;
                 var p = line.Split('\t');
@@ -185,7 +185,7 @@ namespace UsageTracker
             var d = new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase);
             string f = Path.Combine(dir, "appinfo.tsv");
             if (!File.Exists(f)) return d;
-            foreach (var line in AtomicFile.ReadAllLinesShared(f))
+            foreach (var line in AtomicFile.ReadLinesShared(f))
             {
                 var p = line.Split('\t');
                 if (p.Length < 4 || p[0] == "V") continue;
@@ -202,15 +202,10 @@ namespace UsageTracker
             var sb = new StringBuilder();
             if (!File.Exists(f)) sb.Append(SessionFormat.VersionTag).Append('\t').Append(SessionFormat.Version).Append("\r\n");
             foreach (var a in apps)
-                sb.Append(Clean(a.Id)).Append('\t').Append(Clean(a.Name)).Append('\t').Append(Clean(a.Path))
+                sb.Append(SessionFormat.Clean(a.Id)).Append('\t').Append(SessionFormat.Clean(a.Name)).Append('\t').Append(SessionFormat.Clean(a.Path))
                   .Append('\t').Append(Fmt(a.FirstSeen)).Append("\r\n");
-            File.AppendAllText(f, sb.ToString(), new UTF8Encoding(false));
+            File.AppendAllText(f, sb.ToString(), AtomicFile.Utf8NoBom);
             apps.Clear();
-        }
-
-        static string Clean(string s)
-        {
-            return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
         }
     }
 }

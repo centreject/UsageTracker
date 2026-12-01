@@ -120,7 +120,7 @@ namespace UsageTracker
         /// <summary>이름 바꾸기. 빈 이름이면 원래 이름으로 돌아간다. 묶음은 묶음 이름을 바꾼다.</summary>
         public void Rename(string key, string name)
         {
-            name = string.IsNullOrWhiteSpace(name) ? null : Clean(name.Trim());
+            name = string.IsNullOrWhiteSpace(name) ? null : SessionFormat.Clean(name.Trim());
             if (IsGroup(key)) { GroupEntry g; if (groups.TryGetValue(key.Substring(GroupPrefix.Length), out g) && name != null) g.Name = name; }
             else Entry(key).CustomName = name;
         }
@@ -147,7 +147,7 @@ namespace UsageTracker
         public string Merge(IEnumerable<string> keys, string name)
         {
             string gid = DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
-            groups[gid] = new GroupEntry { Name = Clean(name) };
+            groups[gid] = new GroupEntry { Name = SessionFormat.Clean(name) };
             foreach (var k in keys)
             {
                 if (IsGroup(k)) { foreach (var m in Members(k)) Entry(m).GroupId = gid; groups.Remove(k.Substring(GroupPrefix.Length)); }
@@ -179,7 +179,5 @@ namespace UsageTracker
                   .Append('\t').Append(kv.Value.Favorite ? "1" : "0").Append("\r\n");
             AtomicFile.WriteAllText(Path.Combine(dir, "groups.tsv"), sb.ToString());
         }
-
-        static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
     }
 }

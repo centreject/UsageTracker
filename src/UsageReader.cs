@@ -38,11 +38,18 @@ namespace UsageTracker
         /// 아직 닫히지 않은 구간(O)은 기록 모드가 실행 중이면 지금까지, 아니면 마지막 저장 시점까지로 본다.
         /// keep을 주면 그 앱 ID의 구간만, kindFilter를 주면 그 종류(A·R 등)만 돌려준다.
         /// </summary>
+        sealed class OpenSeg
+        {
+            public char Kind;
+            public string AppId;
+            public DateTime Start, FileMonth, FileFlush;
+        }
+
         public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null, char kindFilter = '\0')
         {
             var result = new List<RawSeg>();
-            var open = new Dictionary<string, RawSeg>(StringComparer.Ordinal);
-            DateTime lastFlush = DateTime.MinValue;
+            var open = new Dictionary<string, OpenSeg>(StringComparer.Ordinal);
+            bool sawNowMonth = false;
 
             // 비정상 종료 구간은 다음 달 파일에서 닫힐 수 있으므로 한 달 앞부터 읽는다
             var month = new DateTime(from.Year, from.Month, 1).AddMonths(-1);
@@ -57,14 +64,14 @@ namespace UsageTracker
             {
                 var pf = Parse(SessionFormat.FileFor(dir, month));
                 if (pf == null) continue;
-                if (pf.LastFlush > lastFlush) lastFlush = pf.LastFlush;
+                if (month == nowMonth) sawNowMonth = true;
                 foreach (var r in pf.Records)
                 {
                     if (kindFilter != '\0' && r.Kind != kindFilter) continue;
                     if (keep != null && !keep(r.App)) continue;
                     if (r.Open)
                     {
-                        open[OpenKey(r.Kind, r.Start, r.App)] = new RawSeg { Kind = r.Kind, AppId = r.App, Start = r.Start };
+                        open[OpenKey(r.Kind, r.Start, r.App)] = new OpenSeg { Kind = r.Kind, AppId = r.App, Start = r.Start, FileMonth = month, FileFlush = pf.LastFlush };
                         openStarts.Add(r.Start.Ticks);
                         continue;
                     }
@@ -74,11 +81,14 @@ namespace UsageTracker
                 }
             }
 
-            // 과거 달 조회에서 복구되지 않은 오래된 O 줄이 현재(now)까지 이어지지 않게, 이번 달까지 읽었을 때만 now를 쓴다
+            // 과거 달의 미복구 O가 다음 달 lastFlush나 현재(now)까지 이어져 유령 시간이 생기지 않게,
+            // 현재 달(또는 새 달 파일이 아직 없을 때의 전달) O만 now까지 연장하고 이전 달 O는 해당 파일의 LastFlush로 자른다.
             bool reachesNow = lastMonth == nowMonth;
-            DateTime openEnd = (recorderAlive && reachesNow) ? now : lastFlush;
+            DateTime prevMonth = nowMonth.AddMonths(-1);
             foreach (var o in open.Values)
             {
+                bool isCurrent = o.FileMonth == nowMonth || (o.FileMonth == prevMonth && !sawNowMonth);
+                DateTime openEnd = (recorderAlive && reachesNow && isCurrent) ? now : o.FileFlush;
                 if (openEnd <= o.Start) continue;
                 // 열린 구간은 자정 분할 전이므로 날짜별로 나눈다
                 DateTime a = o.Start;

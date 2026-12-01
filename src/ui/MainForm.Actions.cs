@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -37,14 +34,24 @@ namespace UsageTracker.Ui
                 miFavorite.Enabled = !hiddenRow;
                 miFavorite.Text = picked.All(k => catalog.IsFavorite(k)) ? "즐겨찾기 해제" : "즐겨찾기에 추가";
                 miUnmerge.Visible = one && AppCatalog.IsGroup(picked[0]);
-                var targetIds = new List<string>();
-                foreach (var k in keys) targetIds.AddRange(AppCatalog.IsGroup(k) ? catalog.Members(k) : new List<string> { k });
+                var targetIds = ExpandToAppIds(keys);
                 bool allExcluded = targetIds.Count > 0 && targetIds.All(id => excludedIds.Contains(id));
                 miExclude.Enabled = !hiddenRow && !allExcluded;
                 miExclude.Text = allExcluded ? "이미 기록 제외됨" : "앞으로 기록하지 않기...";
                 miDelete.Text = hiddenRow && one ? "숨긴 앱 " + keys.Count + "개의 기록 모두 삭제..."
                               : one ? "이 앱의 기록 삭제..." : "선택한 " + keys.Count + "개 앱의 기록 삭제...";
             };
+        }
+
+        List<string> ExpandToAppIds(IEnumerable<string> keys)
+        {
+            var ids = new List<string>();
+            foreach (var k in keys)
+            {
+                if (AppCatalog.IsGroup(k)) ids.AddRange(catalog.Members(k));
+                else ids.Add(k);
+            }
+            return ids;
         }
 
         List<string> SelectedKeys()
@@ -129,8 +136,7 @@ namespace UsageTracker.Ui
             var picked = SelectedKeys();
             var keys = Expand(picked);
             if (keys.Count == 0) return;
-            var ids = new List<string>();
-            foreach (var k in keys) ids.AddRange(AppCatalog.IsGroup(k) ? catalog.Members(k) : new List<string> { k });
+            var ids = ExpandToAppIds(keys);
             string what = picked.Count == 1 && picked[0] == HiddenKey ? "숨긴 앱 " + keys.Count + "개"
                         : keys.Count == 1 ? "'" + catalog.DisplayName(keys[0]) + "'" : "선택한 " + keys.Count + "개 항목";
             if (RunModal(() => MessageBox.Show(this, what + "의 모든 기간 사용 기록을 지우시겠습니까?\n되돌릴 수 없습니다. 앱은 앞으로도 계속 기록됩니다.",
@@ -144,9 +150,7 @@ namespace UsageTracker.Ui
         void ExcludeApps()
         {
             var picked = SelectedKeys();
-            var keys = Expand(picked);
-            var ids = new List<string>();
-            foreach (var k in keys) ids.AddRange(AppCatalog.IsGroup(k) ? catalog.Members(k) : new List<string> { k });
+            var ids = ExpandToAppIds(Expand(picked));
             if (ids.Count == 0) return;
             string what = ids.Count == 1 ? "'" + catalog.DisplayName(ids[0]) + "'" : ids.Count + "개 앱";
             if (RunModal(() => MessageBox.Show(this, what + "을(를) 앞으로 기록하지 않으시겠습니까?\n지난 기록은 그대로 남습니다. 설정에서 다시 기록하게 할 수 있습니다.",
@@ -169,13 +173,8 @@ namespace UsageTracker.Ui
                 if (!File.Exists(f)) return 0;
                 string prefix = DateTime.Today.ToString("yyyy-MM-dd ");
                 int n = 0;
-                using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var sr = new StreamReader(fs))
-                {
-                    string line;
-                    while ((line = sr.ReadLine()) != null)
-                        if (line.StartsWith(prefix) && !line.Contains("[recover]")) n++;
-                }
+                foreach (var line in AtomicFile.ReadLinesShared(f))
+                    if (line.StartsWith(prefix) && !line.Contains("[recover]")) n++;
                 return n;
             }
             catch { return 0; }
@@ -219,8 +218,6 @@ namespace UsageTracker.Ui
             list.Invalidate();
         }
 
-        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
-
         /// <summary>배치가 끝난 뒤(세로 스크롤바가 생기거나 없어진 뒤) 한 번 더 맞춘다.</summary>
         void FitNameColumnLater()
         {
@@ -236,7 +233,7 @@ namespace UsageTracker.Ui
             if (list.Columns[0].Width != w) list.Columns[0].Width = w;
             // 너비가 같아도 다시 알린다: 세로 스크롤바가 생긴 뒤 목록이 가로 스크롤바를 다시 계산하지 않아,
             // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다
-            else if (list.IsHandleCreated) SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
+            else if (list.IsHandleCreated) Native.SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
