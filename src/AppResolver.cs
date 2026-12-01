@@ -39,7 +39,7 @@ namespace UsageTracker
         };
 
         readonly uint ownPid = (uint)Native.GetCurrentProcessId();
-        // 화면 모드는 같은 exe의 다른 프로세스이므로 pid가 아니라 exe 경로로 뺀다
+        // CLI 도구 판정에서 자기 exe를 빼는 데 쓴다 (창 있는 앱 집계에서는 통계 창도 센다)
         readonly string ownExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
         readonly Dictionary<string, AppInfo> known;                       // ID → 정보 (appinfo.tsv)
         readonly Dictionary<string, AppInfo> byPath = new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase);
@@ -77,14 +77,14 @@ namespace UsageTracker
             if (cls == "Progman" || cls == "WorkerW") return Desktop();
 
             string path = PathOf(pid, hwnd, cls);
-            if (path == null || IsSelf(path)) return null;
+            if (path == null) return null;   // 통계 창(같은 exe의 화면 모드)도 보는 동안은 활성으로 센다. 기록 모드 자신(ownPid)만 뺀다
             string exe = System.IO.Path.GetFileName(path);
             if (ShellExes.Contains(exe)) return null;
             if (exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) && ExplorerShellClasses.Contains(cls)) return null;
             return Register(path, pid);
         }
 
-        /// <summary>실행 시간 집계용 앱 ID. explorer.exe·시스템 화면·자기 자신은 null.</summary>
+        /// <summary>실행 시간 집계용 앱 ID. explorer.exe·시스템 화면·기록 모드 자신은 null (통계 창은 셈).</summary>
         public string RunningApp(uint pid, IntPtr hwnd, Dictionary<uint, string> pathCache)
         {
             if (pid == 0 || pid == ownPid) return null;
@@ -94,7 +94,7 @@ namespace UsageTracker
                 path = ProcessPath(pid);
                 pathCache[pid] = path;
             }
-            if (path == null || IsSelf(path)) return null;
+            if (path == null) return null;
             string exe = System.IO.Path.GetFileName(path);
             if (ShellExes.Contains(exe) || exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return null;
             return Register(path, pid);

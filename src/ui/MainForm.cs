@@ -36,6 +36,10 @@ namespace UsageTracker.Ui
         readonly TextBox searchBox = new TextBox();
         string search = "";
         bool favOnly;
+        // 실행 시간 열: 기본은 숨김 (활성 시간과 나란히 보면 활성이 늘 짧아 적게 느껴진다는 피드백). 상세 패널에는 늘 표시
+        readonly CheckBox runningBox = new Themer.ThemedCheckBox();
+        bool showRunning;
+        int runningColWidth;
         readonly Button settingsBtn = new Button();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         ToolStripMenuItem miRename, miHide, miFavorite, miMerge, miUnmerge, miExclude, miDelete;
@@ -60,7 +64,7 @@ namespace UsageTracker.Ui
         readonly Button prevBtn = new Themer.FlatButton(), nextBtn = new Themer.FlatButton(), todayBtn = new Themer.FlatButton();
         readonly Label periodLabel = new Label();
         readonly TimelineControl timeline = new TimelineControl();
-        readonly ListView list = new ListView();
+        readonly AppListView list = new AppListView();
         readonly SplitContainer split = new SplitContainer();
         readonly TableLayoutPanel detail = new TableLayoutPanel();
         readonly HourlyChart hourly = new HourlyChart();
@@ -155,6 +159,7 @@ namespace UsageTracker.Ui
             if (prefs.Maximized) WindowState = FormWindowState.Maximized;
             sortCol = prefs.SortCol;
             sortAsc = prefs.SortAsc;
+            if (sortCol == 2 && !prefs.ShowRunning) { sortCol = 1; sortAsc = false; }   // 숨긴 열로 정렬돼 있지 않게
             FormClosing += (s, e) => { if (!uninstalled) SavePrefs(); };
 
             Load += (s, e) =>
@@ -171,6 +176,7 @@ namespace UsageTracker.Ui
                 }
                 showHiddenBox.Checked = prefs.ShowHidden;
                 favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
+                runningBox.Checked = prefs.ShowRunning;
                 int view = InitialView > 0 ? InitialView : prefs.Period;
                 if (view > 0 && view < 4) tabs[view].Checked = true;   // RefreshData 호출됨
                 else RefreshData();
@@ -192,6 +198,7 @@ namespace UsageTracker.Ui
             prefs.SortAsc = sortAsc;
             prefs.ShowHidden = showHidden;
             prefs.FavOnly = favOnly;
+            prefs.ShowRunning = showRunning;
             prefs.Save(dataDir);
         }
 
@@ -213,6 +220,7 @@ namespace UsageTracker.Ui
             if (rootLayout != null && rootLayout.RowStyles.Count > 3)
                 rootLayout.RowStyles[3].Height = (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
             for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
+            runningColWidth = (int)Math.Round(runningColWidth * r);
             int iconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;
             icons = new IconCache(iconSize);

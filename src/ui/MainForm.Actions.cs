@@ -208,6 +208,17 @@ namespace UsageTracker.Ui
             }
         }
 
+        /// <summary>목록의 실행 시간 열을 보이거나 숨긴다. 숨기면서 그 열로 정렬돼 있었으면 활성 시간 순으로 되돌린다.</summary>
+        void SetRunningColumn(bool show)
+        {
+            showRunning = show;
+            if (list.Columns.Count < 4) return;
+            list.Columns[2].Width = show ? runningColWidth : 0;
+            if (!show && sortCol == 2) { sortCol = 1; sortAsc = false; if (sum != null) Populate(SelectedKeys()); }
+            FitNameColumn();
+            list.Invalidate();
+        }
+
         void FitNameColumn()
         {
             if (list.Columns.Count < 4) return;

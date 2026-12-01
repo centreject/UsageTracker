@@ -8,6 +8,82 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>
+    /// 앱 목록. 혼자 선택된 줄을 한 번 더 누르면 선택을 푼다 (목록이 꽉 차 빈 공간을 누를 수 없을 때도 취소할 수 있게).
+    /// 빠르게 두 번 누르기(이름 바꾸기)와 구별하려고 더블클릭 시간만큼 기다렸다가 푼다.
+    /// 그 사이 두 번째 누름이 오면 Windows가 WM_LBUTTONDBLCLK로 보내므로 그때 대기 중인 해제를 취소한다.
+    /// 이미 선택된 줄의 누름은 기본 처리에 넘기지 않는다: 기본 목록은 그때 더블클릭 시간 뒤에 그 줄을 다시 선택해
+    /// 여기서 푼 선택을 되돌린다 (끌어 놓기·이름 편집용 동작이라 이 목록에는 필요 없다).
+    /// </summary>
+    sealed class AppListView : ListView
+    {
+        const int WM_LBUTTONDOWN = 0x0201, WM_LBUTTONDBLCLK = 0x0203;
+        readonly Timer deselect = new Timer();
+
+        /// <summary>이 자리를 누르면 선택을 풀지 않는다 (예: 즐겨찾기 별).</summary>
+        public Func<ListViewItem, int, bool> KeepSelectionAt;
+
+        public AppListView()
+        {
+            // 1분마다 새로 고칠 때 지웠다 다시 그리는 깜빡임을 없앤다 (LVS_EX_DOUBLEBUFFER)
+            DoubleBuffered = true;
+            deselect.Tick += (s, e) => { deselect.Stop(); SelectedItems.Clear(); };
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_LBUTTONDOWN)
+            {
+                deselect.Stop();
+                int lp = m.LParam.ToInt32();
+                int x = (short)(lp & 0xFFFF), y = (short)((lp >> 16) & 0xFFFF);
+                var item = HitTest(new Point(x, y)).Item;
+                bool soleSelected = item != null && item.Selected && SelectedItems.Count == 1
+                    && (ModifierKeys & (Keys.Control | Keys.Shift)) == 0;
+                if (soleSelected && (KeepSelectionAt == null || !KeepSelectionAt(item, x)))
+                {
+                    if (!Focused) Focus();
+                    deselect.Interval = Math.Max(100, SystemInformation.DoubleClickTime);
+                    deselect.Start();
+                    return;
+                }
+            }
+            else if (m.Msg == WM_LBUTTONDBLCLK)
+            {
+                deselect.Stop();
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) deselect.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>컨트롤 다시 그리기를 잠시 멈췄다 한 번에 그린다 (자식 컨트롤을 지우고 새로 만드는 동안 깜빡이지 않게).</summary>
+    static class Redraw
+    {
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        const int WM_SETREDRAW = 0x000B;
+
+        public static void Run(Control c, Action action)
+        {
+            bool off = c.IsHandleCreated && c.Visible;
+            if (off) SendMessage(c.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            try { action(); }
+            finally
+            {
+                if (off)
+                {
+                    SendMessage(c.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                    c.Invalidate(true);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// 목록 머리글에 마우스를 올리면 그 열의 뜻을 풍선 도움말로 보여 준다 ("활성 시간"과 "실행 시간"이 무엇이 다른지 등).
     /// 머리글은 목록과 다른 창이라 목록의 마우스 이벤트로는 알 수 없어 머리글 창 메시지를 직접 본다.
     /// </summary>

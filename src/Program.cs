@@ -350,7 +350,7 @@ namespace UsageTracker
                 UpdateTip();   // 오늘 사용 시간 (분 단위라 1분에 한 번이면 충분)
                 Safe("update", MaybeCheckUpdate);
                 CleanupOldExe();
-                // 메모리 정리는 저장(기본 5분) 때만: 매분 비우면 다음 주기에 다시 페이지 폴트로 읽어 들이느라 CPU만 쓴다
+                Native.TrimMemory();   // 매분 비운다: 저장 때(5분)만 비우면 작업 메모리가 6~7MB로 머문다 (가속 시험 2026-12-01). 줄어드는 CPU는 1분에 약 2ms뿐
             }
             else if (id == TimerIdleId)
             {
