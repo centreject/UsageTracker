@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -10,6 +11,9 @@ namespace UsageTracker.Ui
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+
+        sealed class ThemeSlot { public Theme Value; public bool Hooked; }
+        static readonly ConditionalWeakTable<Control, ThemeSlot> nativeThemes = new ConditionalWeakTable<Control, ThemeSlot>();
 
         public static void TitleBar(Form f, Theme t)
         {
@@ -81,8 +85,7 @@ namespace UsageTracker.Ui
             {
                 c.BackColor = t.Back;
                 c.ForeColor = t.Text;
-                if (c.IsHandleCreated) ThemeListView(c.Handle, t);
-                else c.HandleCreated += (s, e) => ThemeListView(((Control)s).Handle, t);
+                ApplyNativeTheme(c, t, true);
             }
             else if (c is TimelineControl) { ((TimelineControl)c).Theme = t; c.Invalidate(); }
             else if (c is HourlyChart) { ((HourlyChart)c).Theme = t; c.Invalidate(); }
@@ -91,22 +94,40 @@ namespace UsageTracker.Ui
             foreach (Control child in c.Controls) Apply(child, t);
         }
 
-        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-
         /// <summary>목록과 그 머리글을 테마에 맞춘다. 머리글은 마지막 열 오른쪽 빈자리를 Windows가 그리므로,
         /// 머리글에도 다크 테마를 입혀야 다크에서 흰 세로 막대가 생기지 않는다.
         /// 목록 자체는 DarkMode_Explorer: ItemsView 테마는 스크롤바를 밝게 그린다 (칸은 직접 그리므로 항목 모양은 그대로)</summary>
         static void ThemeListView(IntPtr h, Theme t)
         {
             SetWindowTheme(h, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
-            IntPtr header = SendMessage(h, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
+            IntPtr header = Native.SendMessage(h, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
             if (header != IntPtr.Zero) SetWindowTheme(header, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
         }
 
-        static void DarkScrollBars(Control c, Theme t)
+        static void DarkScrollBars(Control c, Theme t) { ApplyNativeTheme(c, t, false); }
+
+        /// <summary>핸들이 아직 없거나 나중에 다시 만들어져도 항상 최신 테마가 적용되게 1회만 이벤트를 건다.</summary>
+        static void ApplyNativeTheme(Control c, Theme t, bool isListView)
         {
-            if (c.IsHandleCreated) SetWindowTheme(c.Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
-            else c.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
+            var slot = nativeThemes.GetOrCreateValue(c);
+            slot.Value = t;
+            if (!slot.Hooked)
+            {
+                slot.Hooked = true;
+                c.HandleCreated += (s, e) =>
+                {
+                    var ctrl = (Control)s;
+                    ThemeSlot cur;
+                    if (!nativeThemes.TryGetValue(ctrl, out cur) || cur.Value == null) return;
+                    if (isListView) ThemeListView(ctrl.Handle, cur.Value);
+                    else SetWindowTheme(ctrl.Handle, cur.Value.Dark ? "DarkMode_Explorer" : "Explorer", null);
+                };
+            }
+            if (c.IsHandleCreated)
+            {
+                if (isListView) ThemeListView(c.Handle, t);
+                else SetWindowTheme(c.Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
+            }
         }
 
         /// <summary>두 색을 섞는다. k=0이면 a, 1이면 b.</summary>

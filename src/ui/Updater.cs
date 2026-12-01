@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -107,14 +106,8 @@ namespace UsageTracker.Ui
         static string Get(string url)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = UserAgent;
-            req.Accept = "application/vnd.github+json";
-            req.Timeout = 15000;
-            req.ReadWriteTimeout = 15000;
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                return sr.ReadToEnd();
+            using (var wc = new TimeoutWebClient(15000, UserAgent, "application/vnd.github+json"))
+                return wc.DownloadString(url);
         }
 
         static List<Release> Fetch()
@@ -179,7 +172,7 @@ namespace UsageTracker.Ui
         }
 
         /// <summary>자동 업데이트에 필요한 파일(zip·해시·서명)이 모두 있는지.</summary>
-        static bool HasUpdateFiles(Release r) { return r.ZipUrl != null && r.ShaUrl != null && r.SigUrl != null; }
+        internal static bool HasUpdateFiles(Release r) { return r.ZipUrl != null && r.ShaUrl != null && r.SigUrl != null; }
 
         /// <summary>
         /// 해시 파일 내용을 확인한다: 서명이 공개키와 맞고, 첫 칸이 SHA-256 값이며, 파일 이름 칸이 있으면 zip 이름과 같아야 한다.
@@ -198,7 +191,7 @@ namespace UsageTracker.Ui
         }
 
         /// <summary>가장 높은 버전. 1.0.0 전에는 사전 릴리스도 대상, 1.0.0부터는 정식 릴리스만. 같은 버전이면 정식을 우선.</summary>
-        static Release Pick(List<Release> list, Version current)
+        internal static Release Pick(List<Release> list, Version current)
         {
             Release best = null;
             foreach (var r in list)
@@ -209,12 +202,6 @@ namespace UsageTracker.Ui
                     best = r;
             }
             return best;
-        }
-
-        internal static string PickVersionForTest(string json, string current)
-        {
-            var r = Pick(ParseReleases(json), new Version(current));
-            return r == null ? null : r.Version.ToString(3) + (HasUpdateFiles(r) ? "+files" : "");
         }
 
         /// <summary>릴리스 페이지 URL이 이 저장소의 HTTPS 주소인지 확인한다 (ShellExecute 스킴 악용 방지).</summary>
@@ -253,8 +240,14 @@ namespace UsageTracker.Ui
         sealed class TimeoutWebClient : WebClient
         {
             readonly int timeoutMs;
-            readonly string userAgent;
-            public TimeoutWebClient(int timeoutMs, string userAgent) { this.timeoutMs = timeoutMs; this.userAgent = userAgent; }
+            readonly string userAgent, accept;
+            public TimeoutWebClient(int timeoutMs, string userAgent, string accept = null)
+            {
+                this.timeoutMs = timeoutMs;
+                this.userAgent = userAgent;
+                this.accept = accept;
+                Encoding = Encoding.UTF8;
+            }
             protected override WebRequest GetWebRequest(Uri address)
             {
                 var req = base.GetWebRequest(address);
@@ -264,6 +257,7 @@ namespace UsageTracker.Ui
                 {
                     http.ReadWriteTimeout = timeoutMs;
                     http.UserAgent = userAgent;
+                    if (accept != null) http.Accept = accept;
                 }
                 return req;
             }
@@ -323,7 +317,7 @@ namespace UsageTracker.Ui
         internal static void Replace(string exe, string newExe, string newCfg, string dataDir, bool devMode)
         {
             bool wasRunning = RecorderLink.Find(dataDir) != IntPtr.Zero;
-            Recorder.CloseAndWait(10000);
+            Recorder.CloseAndWait(dataDir, 10000);
             if (RecorderLink.Find(dataDir) != IntPtr.Zero) throw new Exception("기록 프로그램이 종료되지 않았습니다.");
 
             // 실행 중인 exe(이 프로세스, 열려 있는 통계 창)는 덮어쓸 수 없지만 이름은 바꿀 수 있다

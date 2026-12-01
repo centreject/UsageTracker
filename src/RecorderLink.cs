@@ -24,7 +24,6 @@ namespace UsageTracker
         [StructLayout(LayoutKind.Sequential)]
         public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")]
         static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll", EntryPoint = "SendMessageTimeout")]
@@ -41,7 +40,7 @@ namespace UsageTracker
 
         public static IntPtr Find(string dataDir)
         {
-            return FindWindow(ClassName, Title(dataDir));
+            return Native.FindWindow(ClassName, Title(dataDir));
         }
 
         // ---------- 보내는 쪽 (화면 모드·업데이트) ----------

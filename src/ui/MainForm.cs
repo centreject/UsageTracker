@@ -1,11 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -16,8 +11,6 @@ namespace UsageTracker.Ui
     sealed partial class MainForm : Form
     {
         public const string WindowTitle = "사용 시간 기록";
-
-        enum Period { Day, Week, Month, Year }
 
         sealed class Row
         {
@@ -60,6 +53,7 @@ namespace UsageTracker.Ui
         bool uninstalled;
         bool inDialog;
         bool loading;
+        bool suppressSelect;
 
         // 컨트롤
         TableLayoutPanel rootLayout;
@@ -105,7 +99,7 @@ namespace UsageTracker.Ui
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            int iconSize = (int)Math.Round(16 * ScreenDpi() / 96.0);
+            int iconSize = ScalePx(16);
             icons = new IconCache(iconSize);
             images.ImageSize = new Size(iconSize, iconSize);
 
@@ -142,6 +136,8 @@ namespace UsageTracker.Ui
                 Microsoft.Win32.SystemEvents.UserPreferenceChanged -= onPref;
                 refreshTimer.Dispose();
                 detailTip.Dispose();
+                images.Dispose();
+                menu.Dispose();
                 if (icons != null) icons.Dispose();
                 if (titleFont != null) titleFont.Dispose();
                 if (boldFont != null) boldFont.Dispose();
@@ -210,10 +206,7 @@ namespace UsageTracker.Ui
             prefs.Save(dataDir);
         }
 
-        /// <summary>이 창이 있는 모니터의 DPI (모니터별 배율 인식).</summary>
-        int ScreenDpi() { return DeviceDpi; }
-
-        int ScalePx(int px) { return (int)Math.Round(px * ScreenDpi() / 96.0); }
+        int ScalePx(int px) { return UiScale.Px(this, px); }
 
         /// <summary>배율이 다른 모니터로 옮겼을 때: 글꼴·컨트롤은 WinForms가 맞추고, 직접 정한 픽셀 값(글꼴·목록 열·그래프 높이·아이콘)은 여기서 맞춘다.</summary>
         void OnDpiRescale(int oldDpi, int newDpi)
@@ -232,7 +225,6 @@ namespace UsageTracker.Ui
             int iconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;
             icons = new IconCache(iconSize);
-            images.Images.Clear();
             images.ImageSize = new Size(iconSize, iconSize);
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
             RefreshData();

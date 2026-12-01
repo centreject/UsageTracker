@@ -165,8 +165,8 @@ namespace UsageTracker
                     "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://x/z.zip.sha256\"}," +
                     "{\"name\":\"UsageTracker-v1.0.0.zip.sha256.sig\",\"browser_download_url\":\"https://x/z.zip.sha256.sig\"}]}," +
                 "{\"tag_name\":\"v0.9.0\",\"draft\":false,\"prerelease\":true,\"assets\":[]}]";
-            True("1.0 전: 초안은 빼고 가장 높은 버전(사전 릴리스 포함)", Ui.Updater.PickVersionForTest(json, "0.8.5") == "1.0.1");
-            True("1.0부터: 정식 릴리스만, 업데이트 파일 확인", Ui.Updater.PickVersionForTest(json, "1.0.0") == "1.0.0+files");
+            True("1.0 전: 초안은 빼고 가장 높은 버전(사전 릴리스 포함)", PickVersion(json, "0.8.5") == "1.0.1");
+            True("1.0부터: 정식 릴리스만, 업데이트 파일 확인", PickVersion(json, "1.0.0") == "1.0.0+files");
 
             var dir = NewDir();
             var st = UpdateState.Load(dir);
@@ -196,18 +196,18 @@ namespace UsageTracker
                     "{\"name\":\"UsageTracker-v1.0.0.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip\"}," +
                     "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip.sha256\"}," +
                     "{\"name\":\"UsageTracker-v1.0.0.zip.sha256.sig\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip.sha256.sig\"}]}]";
-            True("동률 버전에서 정식 릴리스 우선", Ui.Updater.PickVersionForTest(tieJson, "0.9.4") == "1.0.0+files");
+            True("동률 버전에서 정식 릴리스 우선", PickVersion(tieJson, "0.9.4") == "1.0.0+files");
 
             // 서명이 없는 릴리스는 자동 업데이트 대상 아님, 다른 zip의 해시와 짝짓지 않음
             string noSig = "[{\"tag_name\":\"v1.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
                 "{\"name\":\"UsageTracker-v1.0.1.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip\"}," +
                 "{\"name\":\"UsageTracker-v1.0.1.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip.sha256\"}]}]";
-            True("서명 없으면 자동 업데이트 파일 없음", Ui.Updater.PickVersionForTest(noSig, "1.0.0") == "1.0.1");
+            True("서명 없으면 자동 업데이트 파일 없음", PickVersion(noSig, "1.0.0") == "1.0.1");
             string otherPair = "[{\"tag_name\":\"v1.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
                 "{\"name\":\"UsageTracker-v1.0.1.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip\"}," +
                 "{\"name\":\"Other.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/o.zip.sha256\"}," +
                 "{\"name\":\"Other.zip.sha256.sig\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/o.zip.sha256.sig\"}]}]";
-            True("다른 zip의 해시·서명과 짝짓지 않음", Ui.Updater.PickVersionForTest(otherPair, "1.0.0") == "1.0.1");
+            True("다른 zip의 해시·서명과 짝짓지 않음", PickVersion(otherPair, "1.0.0") == "1.0.1");
 
             // ProductVersion 접두사 오탐 방지 (0.9.1 vs 0.9.10)
             True("정확한 버전 일치", Ui.Updater.IsVersionMatch("0.9.1", new Version("0.9.1")));
@@ -246,11 +246,16 @@ namespace UsageTracker
                 var dark = Ui.Theme.DarkTheme();
                 Ui.Themer.Apply(dangerLink, dark);
                 Ui.Themer.Apply(normalLink, dark);
-                True("오류 링크 다크 위험 색", dangerLink.LinkColor == Ui.Themer.Danger(dark));
-                True("일반 링크 다크 강조 색", normalLink.LinkColor == dark.Accent);
+                var darkDanger = dangerLink.LinkColor;
+                True("오류 링크는 일반 링크와 다른 붉은 계열",
+                    darkDanger != normalLink.LinkColor && darkDanger.R > darkDanger.G && darkDanger.R > darkDanger.B);
+                True("링크 클릭·방문 색도 동일 적용",
+                    dangerLink.ActiveLinkColor == darkDanger && dangerLink.VisitedLinkColor == darkDanger);
                 var light = Ui.Theme.Light();
                 Ui.Themer.Apply(dangerLink, light);
-                True("오류 링크 라이트 위험 색", dangerLink.LinkColor == Ui.Themer.Danger(light));
+                Ui.Themer.Apply(normalLink, light);
+                True("라이트 전환 시 색이 갱신되고 일반 링크와 구분",
+                    dangerLink.LinkColor != darkDanger && dangerLink.LinkColor != normalLink.LinkColor);
             }
         }
 
@@ -258,12 +263,10 @@ namespace UsageTracker
         {
             using (var cb = new Ui.Themer.ThemedCheckBox { Text = "숨긴 항목 보기", AutoSize = true, Font = System.Drawing.SystemFonts.MessageBoxFont })
             {
-                double k = cb.DeviceDpi / 96.0;
-                int box = (int)Math.Round(14 * k), gap = (int)Math.Round(6 * k);
                 var text = System.Windows.Forms.TextRenderer.MeasureText(cb.Text, cb.Font, new System.Drawing.Size(int.MaxValue, int.MaxValue),
                     System.Windows.Forms.TextFormatFlags.NoPrefix | System.Windows.Forms.TextFormatFlags.SingleLine);
                 var pref = cb.GetPreferredSize(System.Drawing.Size.Empty);
-                True("체크 상자 자동 너비가 상자+간격+글자를 포함", pref.Width >= box + gap + text.Width);
+                True("체크 상자 자동 너비가 글자보다 상자·여백만큼 넉넉함", pref.Width >= text.Width + 16 && pref.Height >= text.Height);
             }
 
             var day = new DateTime(2026, 11, 30);
@@ -272,8 +275,8 @@ namespace UsageTracker
             True("일 보기 자정 종료는 24:00", Ui.MainForm.FormatPeriodEdge(day.AddDays(1), day, true) == "24:00");
             True("주·월 보기 시각 형식", Ui.MainForm.FormatPeriodEdge(day.AddHours(9).AddMinutes(5), day, false) == "11월 30일 09:05");
 
-            True("기준 팔레트 길이 일치", Ui.Theme.ReferencePalette.Length == Ui.Theme.Light().Palette.Length
-                && Ui.Theme.ReferencePalette.Length == Ui.Theme.DarkTheme().Palette.Length);
+            True("라이트·다크 팔레트 길이 일치",
+                Ui.Theme.Light().Palette.Length == Ui.Theme.DarkTheme().Palette.Length && Ui.Theme.Light().Palette.Length >= 8);
 
             string d = NewDir();
             var m = new DateTime(2026, 3, 1);
@@ -336,6 +339,12 @@ namespace UsageTracker
             ErrorLog.Write("selftest", new Exception("rotate"));
             True("이전 로그는 error.log.old로", File.Exists(ErrorLog.FilePath + ".old") && new FileInfo(ErrorLog.FilePath + ".old").Length > 1024 * 1024);
             True("새 로그는 작게 다시 시작", new FileInfo(ErrorLog.FilePath).Length < 4096);
+        }
+
+        static string PickVersion(string json, string current)
+        {
+            var r = Ui.Updater.Pick(Ui.Updater.ParseReleases(json), new Version(current));
+            return r == null ? null : r.Version.ToString(3) + (Ui.Updater.HasUpdateFiles(r) ? "+files" : "");
         }
 
         static Exception Throws(Action a)

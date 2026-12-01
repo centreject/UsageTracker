@@ -5,6 +5,17 @@
 
 ## [미출시]
 
+### 수정
+- 과거 달에 복구되지 않고 남은 열린 구간(`O`)이 여러 달 범위 조회·`AppStats`에서 현재 시각까지 유령 시간으로 번지던 문제 수정 (이번 달 또는 새 달 파일이 아직 없을 때의 전달 열린 구간만 현재까지 연장, 과거 달 미복구 `O`는 해당 달 마지막 저장 시각까지만 인정)
+- UWP 앱의 실제 내부 PID가 `AppResolver.ForegroundApp`의 `Register`와 `RealEnv.VisibleApps`의 창 PID 집합(`windowPids`)에 반영되도록 수정
+- 절전 알림 누락 뒤 깨어나며 `WM_TIMECHANGE`가 먼저 도착할 때 공백 전체가 기록되지 않도록 `Tracker.OnTimeChanged`에도 공백 상한(`lastTickTs + TickIntervalMs`) 적용
+- 타임라인 가로 스크롤바 손잡이 드래그 중 범위 축소·우클릭/중클릭 오작동·정시 경계 이후 `Undo` 홈 복원 누락 수정, `Themer` 핸들 생성 전/재생성 시 최신 테마 적용(`ConditionalWeakTable`) 및 `AppListView` 64비트 `LParam`·`TickCount` 부호 없는 비교 보강
+
+### 개선
+- 통계 창 성능·자원 관리: `MainForm` 닫을 때 `images`·`menu` 해제, 상세 패널 새로 고침 시 같은 앱 스크롤 위치 유지, 목록 `Populate`/`SelectKey` 중 `SelectedIndexChanged` 연쇄 호출 억제, `SmallImageList` 미사용 아이콘 중복 복사 제거, `SessionWriter`·`DataMaintenance`·`TodayErrorCount` 스트리밍 읽기(`ReadLinesShared`) 전환, `TimelineViewState.ZoomTo` 중복 확대 무시, `Updater.Replace`에 명시적 `dataDir` 전달
+- 모듈화·리팩터링: `Charts.cs`(`TimelineViewState`·`TimelineControl`·`HourlyChart`), `UiSupport.cs`(`Theme`·`IconCache`·`UiUtil`·`ListViewSupport`), `MainViewModel.cs`(`PeriodCalc`·`AppColorIndex`), `PackagedApps.cs` 분리 및 `MainForm`·`SettingsForm`·`TimelineControl.OnPaint` 장문 메서드 분할
+- 공통 헬퍼·스크립트 정리: Win32 P/Invoke(`Native.cs`)·`AtomicFile.Utf8NoBom`·`SessionFormat.Clean`/`FormatMinutes`·`UiScale.Px`·`MainForm.ExpandToAppIds`·`Updater.TimeoutWebClient`·`tools/_capture.ps1` 통합, `build.ps1 -NoTests`(`NO_SELFTEST`) 옵션 추가, 동어반복 테스트 정리 및 자체 시험 T56 추가 (56개 시험·309개 확인)
+
 ## [0.9.18] - 2026-12-01
 
 통계 창만 바뀜, 기록 프로그램 동작은 0.9.17과 같음

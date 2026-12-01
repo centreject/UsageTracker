@@ -38,7 +38,7 @@ namespace UsageTracker
                 }
                 File.AppendAllText(path,
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + context + "] " + ex + Environment.NewLine,
-                    new UTF8Encoding(false));
+                    AtomicFile.Utf8NoBom);
             }
             catch { }
         }

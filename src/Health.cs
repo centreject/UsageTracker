@@ -49,7 +49,7 @@ namespace UsageTracker
                   .Append('\t').Append(((kernel + user) / 1e7).ToString("0.000", ci))
                   .Append('\t').Append(io.WriteOperationCount).Append('\t').Append(io.ReadOperationCount)
                   .Append('\t').Append(handles).Append("\r\n");
-                File.AppendAllText(path, sb.ToString(), new UTF8Encoding(false));
+                File.AppendAllText(path, sb.ToString(), AtomicFile.Utf8NoBom);
             }
             catch (Exception ex) { ErrorLog.Write("health", ex); }
         }

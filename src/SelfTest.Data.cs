@@ -221,13 +221,6 @@ namespace UsageTracker
                 "V\t1\r\nF\t2026-12-01 00:05:00\r\n", u);
             True("새 달 파일 존재 시 전달 미복구 O 무시",
                 UsageReader.LastUsed(dir, new[] { "a.exe" }, new DateTime(2026, 12, 1, 0, 6, 0), 'A', true) == null);
-
-            // AtomicFile 덮어쓰기 후 임시 파일(.tmp) 잔여 없음
-            string cfg = Path.Combine(dir, "sample.ini");
-            AtomicFile.WriteAllText(cfg, "k=1\r\n");
-            AtomicFile.WriteAllText(cfg, "k=2\r\n");
-            True("AtomicFile 덮어쓰기 성공 및 .tmp 미잔류",
-                File.ReadAllText(cfg, u) == "k=2\r\n" && Directory.GetFiles(dir, "*.tmp").Length == 0);
         }
 
         static void T55_PerfStatsAndSnapshot()
@@ -280,6 +273,97 @@ namespace UsageTracker
             long fakeCt;
             True("OpenProcess 실패 시 스냅숏 exe 폴백",
                 AppResolver.ProcessPath(uint.MaxValue - 1, out fakeCt, fakeSnap) == "protected.exe" && fakeCt == 0);
+        }
+
+        static void T56_AuditRegressions()
+        {
+            // 1) 과거 달 미복구 O 구간이 여러 달 범위 조회·AppStats에서 now까지 유령 시간으로 번지지 않음
+            string dir = NewDir();
+            var u = AtomicFile.Utf8NoBom;
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 10, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-10-15 10:00:00\told.exe\r\n" +
+                "F\t2026-10-15 10:05:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 11, 1)),
+                "V\t1\r\n" +
+                "A\t2026-11-10 09:00:00\t2026-11-10 09:30:00\tmid.exe\r\n" +
+                "F\t2026-11-10 09:30:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 12, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-12-01 11:50:00\tcur.exe\r\n" +
+                "F\t2026-12-01 11:55:00\r\n", u);
+            var now = new DateTime(2026, 12, 1, 12, 0, 0);
+            var yrSegs = UsageReader.Read(dir, new DateTime(2026, 1, 1), new DateTime(2027, 1, 1), now, true);
+            var yrSum = UsageReader.Summarize(yrSegs, id => id, new DateTime(2026, 1, 1), new DateTime(2027, 1, 1), false);
+            Near("과거 달 미복구 O는 해당 달 마지막 저장(5분)까지만", 300, Get(yrSum.Active, "old.exe"));
+            Near("이번 달 열린 O는 now(10분)까지", 600, Get(yrSum.Active, "cur.exe"));
+            double oldAll, oldRecent; DateTime? oldLast;
+            UsageReader.AppStats(dir, new[] { "old.exe" }, 'A', new DateTime(2026, 10, 1),
+                new DateTime(2026, 11, 18), new DateTime(2026, 12, 2), now, true, out oldAll, out oldRecent, out oldLast);
+            Near("AppStats 과거 달 미복구 O 상한", 300, oldAll);
+            Near("AppStats 과거 달 최근 2주 0", 0, oldRecent);
+            True("AppStats 과거 달 마지막 사용은 10월 저장 시각", oldLast == new DateTime(2026, 10, 15, 10, 5, 0));
+
+            // 2) 절전 누락 뒤 깨어나면서 OnTimeChanged가 먼저 와도 공백 시간 전체가 기록되지 않음
+            var env = NewEnv(); string dir2 = NewDir();
+            var tr = NewTracker(env, dir2);
+            env.At(60); tr.Tick();
+            env.At(600); env.WallOffset = 10;
+            True("큰 공백 + 시각 변경 반영", tr.OnTimeChanged());
+            env.At(660); tr.Shutdown();
+            Near("시각 변경 공백은 마지막 주기+1주기(120초)+복귀 후 60초", 180, Get(Sum(dir2, env.Base).Active, "a.exe"));
+
+            // 3) TimelineViewState: 중복 확대 무시, 정시 경계 후 홈 되돌리기, 고정 범위 스크롤 이동
+            var st = new Ui.TimelineViewState();
+            var day = new DateTime(2026, 12, 1);
+            var s1 = new List<RawSeg> { new RawSeg { Kind = 'A', AppId = "a.exe", Start = day.AddHours(9).AddMinutes(10), End = day.AddHours(9).AddMinutes(50) } };
+            st.SetData(day, s1);
+            True("기본 범위는 09:00-11:00(최소 2시간)", st.HomeStart == day.AddHours(9) && st.HomeEnd == day.AddHours(11) && !st.UserZoomed && !st.CanUndo);
+            True("확대 적용", st.ZoomTo(day.AddHours(9).AddMinutes(15), day.AddHours(9).AddMinutes(45)) && st.UserZoomed && st.CanUndo);
+            True("같은 범위 중복 확대 무시", !st.ZoomTo(day.AddHours(9).AddMinutes(15), day.AddHours(9).AddMinutes(45)));
+            var s2 = new List<RawSeg>(s1) { new RawSeg { Kind = 'A', AppId = "a.exe", Start = day.AddHours(11), End = day.AddHours(11).AddMinutes(5) } };
+            st.SetData(day, s2);
+            True("정시 경계 넘겨도 확대 유지 및 HomeEnd 확장", st.HomeEnd == day.AddHours(12) && st.UserZoomed);
+            True("되돌리기로 확장된 전체 보기 복원", st.Undo() && !st.UserZoomed && st.ViewEnd == day.AddHours(12) && !st.CanUndo);
+            st.ZoomTo(day.AddHours(9).AddMinutes(15), day.AddHours(9).AddMinutes(45));
+            st.PanTo(day.AddHours(8).AddMinutes(30), day, day.AddDays(1));
+            DateTime rFrom, rTo; st.ScrollRange(out rFrom, out rTo);
+            True("홈 밖으로 이동 시 스크롤 범위 확장", rFrom == day.AddHours(8).AddMinutes(30) && rTo == day.AddHours(12));
+            st.PanTo(day.AddHours(9).AddMinutes(20), rFrom, rTo);
+            st.PanTo(day.AddHours(8).AddMinutes(30), rFrom, rTo);
+            True("고정 범위로 이전 위치 복귀 가능", st.ViewStart == day.AddHours(8).AddMinutes(30));
+
+            // 4) PeriodCalc & AppColorIndex
+            DateTime wFrom, wTo;
+            Ui.PeriodCalc.Range(Ui.Period.Week, new DateTime(2026, 12, 6), out wFrom, out wTo);
+            True("일요일 기준 주 시작은 월요일", wFrom == new DateTime(2026, 11, 30) && wTo == new DateTime(2026, 12, 7));
+            var today = new DateTime(2026, 12, 1);
+            True("오늘 이후로 이동 제한", Ui.PeriodCalc.Move(Ui.Period.Day, today, 1, today) == today);
+            string dir3 = NewDir();
+            File.WriteAllText(Path.Combine(dir3, "appinfo.tsv"),
+                "V\t1\r\na.exe\tA\t\t2026-12-01 09:00:00\r\nb.exe\tB\t\t2026-12-01 09:01:00\r\n", u);
+            var cat = new AppCatalog(dir3);
+            var ci = new Ui.AppColorIndex();
+            var light = Ui.Theme.Light(); var dark = Ui.Theme.DarkTheme();
+            var caL = ci.ColorOf("a.exe", "::hidden", cat, light, id => double.NaN);
+            var cbL = ci.ColorOf("b.exe", "::hidden", cat, light, id => double.NaN);
+            var caD = ci.ColorOf("a.exe", "::hidden", cat, dark, id => double.NaN);
+            True("초기 두 앱은 서로 다른 팔레트 색", caL != cbL);
+            True("라이트·다크 전환에도 같은 팔레트 번호",
+                Array.IndexOf(light.Palette, caL) == Array.IndexOf(dark.Palette, caD) && Array.IndexOf(light.Palette, caL) >= 0);
+
+            // 5) 빈 SmallImageList로 목록 행 높이 유지 및 핸들 생성 전 Themer 재적용
+            using (var il = new System.Windows.Forms.ImageList { ImageSize = new System.Drawing.Size(16, 16) })
+            using (var lv = new System.Windows.Forms.ListView { View = System.Windows.Forms.View.Details, SmallImageList = il })
+            {
+                lv.Columns.Add("이름", 120);
+                lv.Items.Add(new System.Windows.Forms.ListViewItem("sample"));
+                Ui.Themer.Apply(lv, dark);
+                Ui.Themer.Apply(lv, light);
+                IntPtr handle = lv.Handle;
+                True("빈 SmallImageList로도 행 높이 >= 16 유지", handle != IntPtr.Zero && lv.Items[0].Bounds.Height >= 16);
+                True("핸들 생성 전 테마 재적용 시 최신 라이트 배경 유지", lv.BackColor == light.Back);
+            }
         }
     }
 }

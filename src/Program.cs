@@ -46,6 +46,7 @@ namespace UsageTracker
                     Probe(a.Substring(8));
                     return 0;
                 }
+#if !NO_SELFTEST
                 else if (a.StartsWith("--bench="))
                 {
                     SelfTest.Bench(a.Substring(8));
@@ -57,6 +58,7 @@ namespace UsageTracker
                         : Path.Combine(Path.GetTempPath(), "UsageTracker-selftest.txt");
                     return SelfTest.Run(report);
                 }
+#endif
                 if (a.StartsWith("--data="))
                 {
                     string d = a.Substring(7).Trim();
@@ -253,11 +255,7 @@ namespace UsageTracker
 
         internal static string FormatTodayUsed(double seconds)
         {
-            int min = (int)(seconds / 60);
-            if (min <= 0) return "";
-            int h = min / 60, m = min % 60;
-            if (h == 0) return m + "분";
-            return m == 0 ? h + "시간" : h + "시간 " + m + "분";
+            return SessionFormat.FormatMinutes(seconds, "", "");
         }
 
         static IntPtr WindowProc(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam)

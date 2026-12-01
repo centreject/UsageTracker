@@ -32,19 +32,19 @@ namespace UsageTracker.Ui
             string body = (notes ?? "").Trim();
             if (body.Length > 800) body = body.Substring(0, 800) + " …";
             if (body.Length > 0)
-                root.Controls.Add(new TextBox { Text = body.Replace("\r\n", "\n").Replace("\n", "\r\n"), Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Width = S(420), Height = S(120), Margin = new Padding(0, 10, 0, 4), BackColor = theme.Dark ? theme.Panel : Color.White, ForeColor = theme.Text });
+                root.Controls.Add(new TextBox { Text = body.Replace("\r\n", "\n").Replace("\n", "\r\n"), Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Width = UiScale.Px(this, 420), Height = UiScale.Px(this, 120), Margin = new Padding(0, 10, 0, 4), BackColor = theme.Dark ? theme.Panel : Color.White, ForeColor = theme.Text });
             if (Updater.IsSafeReleasePage(url))
             {
                 var link = new LinkLabel { Text = "릴리스 페이지 열기", AutoSize = true, Margin = new Padding(0, 2, 0, 6) };
                 link.LinkClicked += (s, e) => { try { Process.Start(url); } catch { } };
                 root.Controls.Add(link);
             }
-            root.Controls.Add(new Label { Text = "업데이트하면 기록 프로그램을 잠시 종료했다가 다시 실행합니다. 기록은 그대로 유지됩니다.", AutoSize = true, Tag = "subtle", MaximumSize = new Size(S(420), 0), Margin = new Padding(0, 6, 0, 6) });
+            root.Controls.Add(new Label { Text = "업데이트하면 기록 프로그램을 잠시 종료했다가 다시 실행합니다. 기록은 그대로 유지됩니다.", AutoSize = true, Tag = "subtle", MaximumSize = new Size(UiScale.Px(this, 420), 0), Margin = new Padding(0, 6, 0, 6) });
             root.Controls.Add(skip);
 
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 14, 0, 0) };
-            var later = new Button { Text = "나중에", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(S(90), S(30)) };
-            var now = new Button { Text = "지금 업데이트", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = new Size(S(110), S(30)) };
+            var later = new Button { Text = "나중에", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 90), UiScale.Px(this, 30)) };
+            var now = new Button { Text = "지금 업데이트", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 110), UiScale.Px(this, 30)) };
             buttons.Controls.Add(later);
             buttons.Controls.Add(now);
             root.Controls.Add(buttons);
@@ -55,7 +55,5 @@ namespace UsageTracker.Ui
             Themer.Apply(this, theme);
             Load += (s, e) => Themer.TitleBar(this, theme);
         }
-
-        int S(int px) { return (int)Math.Round(px * DeviceDpi / 96.0); }
     }
 }

@@ -27,11 +27,14 @@ namespace UsageTracker.Ui
         }
 
         /// <summary>기록 모드를 정상 종료(저장 후 끝)시키고 끝날 때까지 기다린다.</summary>
-        public static void CloseAndWait(int timeoutMs)
+        public static void CloseAndWait(int timeoutMs) { CloseAndWait(DataDir, timeoutMs); }
+
+        /// <summary>지정 데이터 폴더의 기록 모드를 정상 종료(저장 후 끝)시키고 끝날 때까지 기다린다.</summary>
+        public static void CloseAndWait(string dataDir, int timeoutMs)
         {
-            if (!RecorderLink.RequestClose(DataDir)) return;
+            if (!RecorderLink.RequestClose(dataDir)) return;
             var until = DateTime.Now.AddMilliseconds(timeoutMs);
-            while (DateTime.Now < until && RecorderLink.Find(DataDir) != IntPtr.Zero)
+            while (DateTime.Now < until && RecorderLink.Find(dataDir) != IntPtr.Zero)
                 System.Threading.Thread.Sleep(100);
         }
     }

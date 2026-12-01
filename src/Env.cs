@@ -84,6 +84,7 @@ namespace UsageTracker
                     uint inner = AppResolver.InnerUwpPid(h, pid);
                     if (inner == 0) return true;
                     pid = inner;
+                    windowPids.Add(pid);
                 }
                 string id = apps.RunningApp(pid, h, cache, snapExes);
                 if (id != null) set.Add(id);

@@ -276,7 +276,10 @@ namespace UsageTracker
             long ts = env.Ts();
             DateTime expected = lastTickWall.AddSeconds((double)(ts - lastTickTs) / Stopwatch.Frequency);
             if (Math.Abs((env.Now() - expected).TotalMilliseconds) < TimeChangeToleranceMs) return false;
-            CloseAll(ts);
+            // 절전 알림 누락 뒤 복귀 직후 WM_TIMECHANGE가 Tick()보다 먼저 와도 공백 구간을 그대로 기록하지 않는다
+            long gapMs = (ts - lastTickTs) * 1000 / Stopwatch.Frequency;
+            long closeTs = (!suspended && gapMs > TickIntervalMs * 3L) ? lastTickTs + Clock.MsToTs(TickIntervalMs) : ts;
+            CloseAll(closeTs);
             MarkTick();
             activeFloorTs = lastTickTs;
             Reconcile();
