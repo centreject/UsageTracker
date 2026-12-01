@@ -69,6 +69,13 @@ namespace UsageTracker.Ui
             {
                 c.BackColor = t.Dark ? t.Panel : Color.White;
                 c.ForeColor = t.Text;
+                if (c is TextBox && ((TextBox)c).Multiline) DarkScrollBars(c, t);   // 업데이트 창의 변경 내용 등
+            }
+            else if (c is ListBox)
+            {
+                c.BackColor = t.Dark ? t.Panel : Color.White;
+                c.ForeColor = t.Text;
+                DarkScrollBars(c, t);   // 설정 창의 기록 제외 목록
             }
             else if (c is ListView)
             {
@@ -87,10 +94,11 @@ namespace UsageTracker.Ui
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 
         /// <summary>목록과 그 머리글을 테마에 맞춘다. 머리글은 마지막 열 오른쪽 빈자리를 Windows가 그리므로,
-        /// 머리글에도 다크 테마를 입혀야 다크에서 흰 세로 막대가 생기지 않는다.</summary>
+        /// 머리글에도 다크 테마를 입혀야 다크에서 흰 세로 막대가 생기지 않는다.
+        /// 목록 자체는 DarkMode_Explorer: ItemsView 테마는 스크롤바를 밝게 그린다 (칸은 직접 그리므로 항목 모양은 그대로)</summary>
         static void ThemeListView(IntPtr h, Theme t)
         {
-            SetWindowTheme(h, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
+            SetWindowTheme(h, t.Dark ? "DarkMode_Explorer" : "Explorer", null);
             IntPtr header = SendMessage(h, 0x101F /*LVM_GETHEADER*/, IntPtr.Zero, IntPtr.Zero);
             if (header != IntPtr.Zero) SetWindowTheme(header, t.Dark ? "DarkMode_ItemsView" : "ItemsView", null);
         }

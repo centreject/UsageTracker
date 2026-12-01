@@ -29,8 +29,19 @@ namespace UsageTracker.Ui
             DoubleBuffered = true;
         }
 
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        const int WM_NCCALCSIZE = 0x0083, GWL_STYLE = -16, WS_HSCROLL = 0x00100000;
+
         protected override void WndProc(ref Message m)
         {
+            // 가로 스크롤바는 쓰지 않는다: 이름 열을 늘 목록 폭에 맞추는데도, 세로 스크롤바가 생긴 뒤 목록이
+            // 가로 스크롤바를 다시 계산하지 않아 쓸모없는 (다크 테마에서도 밝은) 가로 막대가 남았다
+            if (m.Msg == WM_NCCALCSIZE && IsHandleCreated)
+            {
+                int style = GetWindowLong(Handle, GWL_STYLE);
+                if ((style & WS_HSCROLL) != 0) SetWindowLong(Handle, GWL_STYLE, style & ~WS_HSCROLL);
+            }
             if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
             {
                 int lp = m.LParam.ToInt32();

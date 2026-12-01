@@ -219,12 +219,24 @@ namespace UsageTracker.Ui
             list.Invalidate();
         }
 
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        /// <summary>배치가 끝난 뒤(세로 스크롤바가 생기거나 없어진 뒤) 한 번 더 맞춘다.</summary>
+        void FitNameColumnLater()
+        {
+            if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) FitNameColumn(); }));
+        }
+
         void FitNameColumn()
         {
             if (list.Columns.Count < 4) return;
             int others = list.Columns[1].Width + list.Columns[2].Width + list.Columns[3].Width;
             int w = list.ClientSize.Width - others - 4;
-            if (w > ScalePx(120)) list.Columns[0].Width = w;
+            if (w <= ScalePx(120)) return;
+            if (list.Columns[0].Width != w) list.Columns[0].Width = w;
+            // 너비가 같아도 다시 알린다: 세로 스크롤바가 생긴 뒤 목록이 가로 스크롤바를 다시 계산하지 않아,
+            // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다
+            else if (list.IsHandleCreated) SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

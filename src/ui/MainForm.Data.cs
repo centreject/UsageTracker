@@ -315,6 +315,7 @@ namespace UsageTracker.Ui
             if (sameRows) list.Invalidate();   // 비율 막대(직접 그림)는 글자가 같아도 길이가 바뀔 수 있다
             SortArrow.RepaintHeader(list);
             FitNameColumn();
+            FitNameColumnLater();
         }
 
         void SortBy(int col)

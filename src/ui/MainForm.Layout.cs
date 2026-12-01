@@ -202,7 +202,8 @@ namespace UsageTracker.Ui
             });
             FormClosed += (s, e) => headerTips.Dispose();
             list.SelectedIndexChanged += (s, e) => OnSelection();
-            list.Resize += (s, e) => FitNameColumn();
+            list.Resize += (s, e) => { FitNameColumn(); FitNameColumnLater(); };
+            list.ClientSizeChanged += (s, e) => FitNameColumnLater();   // 세로 스크롤바가 생기거나 없어질 때 (창 크기는 그대로)
             split.Panel1.Controls.Add(list);
 
             detail.Dock = DockStyle.Fill;
