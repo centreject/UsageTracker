@@ -105,6 +105,8 @@ namespace UsageTracker
                 { "T50 맨 앞 창 다시 확인 기한·제외 앱·주기 확인", T50_ForegroundPollWindow },
                 { "T51 일시정지 기한 주기 재개·작은 시각 보정 무시·화면 꺼짐", T51_PauseClockDisplay },
                 { "T52 업데이트 서명·설정 보존·미래 파일 복구·오류 로그 돌리기", T52_SignatureAndFiles },
+                { "T53 창 전환 누락 복구·느린 UWP 재판별·툴팁 잔류 방지", T53_ForegroundRecoveryAndPrivacy },
+                { "T54 월말 자정 직후 마지막 사용·임시 파일 정리", T54_MonthBoundaryLastUsed },
             };
             foreach (var kv in tests)
             {

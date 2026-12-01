@@ -72,12 +72,25 @@ namespace UsageTracker
             get { return started && fgApp == null && !fgExcluded && watchApp == null && ActiveAllowed && env.Ts() < fgPollUntilTs; }
         }
 
-        /// <summary>맨 앞 창이 바뀌었으면 반영한다 (같은 창이면 아무것도 하지 않음). 바뀌었으면 true.</summary>
-        public bool PollForeground()
+        /// <summary>
+        /// 맨 앞 창이 바뀌었으면 반영한다 (같은 창이면 아무것도 하지 않음).
+        /// retrySameWindow가 true면(내부 창이 늦게 뜨는 UWP 프레임) 같은 창도 다시 판별한다. 바뀌었으면 true.
+        /// </summary>
+        public bool PollForeground(bool retrySameWindow = false)
         {
             if (!NeedsForegroundPoll) return false;
             IntPtr h = env.Foreground();
-            if (h == fgHwnd) return false;
+            if (h == fgHwnd)
+            {
+                if (!retrySameWindow || fgHwnd == IntPtr.Zero) return false;
+                bool ex;
+                string resolved = Resolve(fgHwnd, out ex);
+                if (resolved == null && !ex) return false;
+                fgApp = resolved; fgExcluded = ex;
+                fgPollUntilTs = long.MinValue;
+                Reconcile();
+                return true;
+            }
             OnForeground(h);
             return true;
         }
@@ -87,6 +100,7 @@ namespace UsageTracker
         {
             excluded = new HashSet<string>(ids ?? new string[0], StringComparer.OrdinalIgnoreCase);
             if (watchApp != null && excluded.Contains(watchApp)) watchApp = null;
+            if (lastActiveApp != null && excluded.Contains(lastActiveApp)) lastActiveApp = null;
             if (!started || suspended) return;
             RefreshForeground();
             Reconcile();
@@ -314,15 +328,16 @@ namespace UsageTracker
             // 일시정지 기한이 지났는데 타이머가 오지 않았으면(절전 등) 여기서 재개한다
             if (paused && pauseUntil != DateTime.MaxValue && now >= pauseUntil) SetPause(0);
 
-            if (fgApp == null && ActiveAllowed)
+            if (ActiveAllowed)
             {
                 IntPtr h = env.Foreground();
-                if (h != fgHwnd) OnForeground(h);   // 다시 확인 기한이 지난 뒤 알림 없이 바뀐 맨 앞 창
-                else if (fgHwnd != IntPtr.Zero && !fgExcluded)
+                if (h != fgHwnd) OnForeground(h);   // 알림 누락 보정(fgApp이 있어도 실제 맨 앞 창이 달라졌으면 반영)
+                else if (fgApp == null && fgHwnd != IntPtr.Zero && !fgExcluded)
                 {
                     // UWP 창이 막 뜰 때 안쪽 앱이 아직 없어 fgApp이 비어 있었을 수 있으므로 다시 확인한다
-                    string resolved = Resolve(fgHwnd, out fgExcluded);
-                    if (resolved != null) { fgApp = resolved; Reconcile(); }
+                    bool ex;
+                    string resolved = Resolve(fgHwnd, out ex);
+                    if (resolved != null || ex) { fgApp = resolved; fgExcluded = ex; fgPollUntilTs = long.MinValue; Reconcile(); }
                 }
             }
 
@@ -515,6 +530,7 @@ namespace UsageTracker
             Flush();   // 버퍼에 있던 줄까지 파일에 쓴 뒤 지운다
             DataMaintenance.DeleteApps(writer.Dir, ids);
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            if (lastActiveApp != null && set.Contains(lastActiveApp)) lastActiveApp = null;
             long ts = env.Ts(); DateTime now = env.Now();
             if (active != null && set.Contains(active.AppId)) active = Restart(active, ts, now);
             foreach (var k in new List<string>(running.Keys))
@@ -528,6 +544,7 @@ namespace UsageTracker
             DataMaintenance.ResetAll(writer.Dir);
             env.ResetApps();
             ClearException();
+            lastActiveApp = null;
             long ts = env.Ts(); DateTime now = env.Now();
             activeFloorTs = ts;
             usedDay = now.Date; usedTodayClosed = 0;

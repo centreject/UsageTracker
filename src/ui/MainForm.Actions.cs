@@ -54,6 +54,13 @@ namespace UsageTracker.Ui
             return l;
         }
 
+        T RunModal<T>(Func<T> show)
+        {
+            inDialog = true;
+            try { return show(); }
+            finally { inDialog = false; }
+        }
+
         void Rename()
         {
             var keys = SelectedKeys();
@@ -64,7 +71,7 @@ namespace UsageTracker.Ui
             using (var d = new NameDialog(theme, "이름 바꾸기", group ? "묶음 이름" : "표시할 이름 (비우면 원래 이름)",
                        catalog.DisplayName(key), group ? null : catalog.OriginalName(key)))
             {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (RunModal(() => d.ShowDialog(this)) != DialogResult.OK) return;
                 if (group && string.IsNullOrWhiteSpace(d.Value)) return;
                 catalog.Rename(key, d.Value);
                 catalog.Save();
@@ -100,7 +107,7 @@ namespace UsageTracker.Ui
             var top = rows.Where(r => keys.Contains(r.Key)).OrderByDescending(r => r.Active).First();
             using (var d = new NameDialog(theme, "합치기", keys.Count + "개 항목을 하나로 묶습니다. 묶음 이름:", top.Name, null))
             {
-                if (d.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(d.Value)) return;
+                if (RunModal(() => d.ShowDialog(this)) != DialogResult.OK || string.IsNullOrWhiteSpace(d.Value)) return;
                 string g = catalog.Merge(keys, d.Value.Trim());
                 catalog.Save();
                 RefreshData();
@@ -126,10 +133,10 @@ namespace UsageTracker.Ui
             foreach (var k in keys) ids.AddRange(AppCatalog.IsGroup(k) ? catalog.Members(k) : new List<string> { k });
             string what = picked.Count == 1 && picked[0] == HiddenKey ? "숨긴 앱 " + keys.Count + "개"
                         : keys.Count == 1 ? "'" + catalog.DisplayName(keys[0]) + "'" : "선택한 " + keys.Count + "개 항목";
-            if (MessageBox.Show(this, what + "의 모든 기간 사용 기록을 지우시겠습니까?\n되돌릴 수 없습니다. 앱은 앞으로도 계속 기록됩니다.",
-                    "기록 삭제", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (RunModal(() => MessageBox.Show(this, what + "의 모든 기간 사용 기록을 지우시겠습니까?\n되돌릴 수 없습니다. 앱은 앞으로도 계속 기록됩니다.",
+                    "기록 삭제", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)) != DialogResult.Yes) return;
             try { DataMaintenance.Request(dataDir, DataMaintenance.OpDelete, ids); }
-            catch (Exception ex) { MessageBox.Show(this, "기록을 지우지 못했습니다: " + ex.Message, "기록 삭제"); }
+            catch (Exception ex) { RunModal(() => MessageBox.Show(this, "기록을 지우지 못했습니다: " + ex.Message, "기록 삭제")); }
             RefreshData();
         }
 
@@ -142,8 +149,8 @@ namespace UsageTracker.Ui
             foreach (var k in keys) ids.AddRange(AppCatalog.IsGroup(k) ? catalog.Members(k) : new List<string> { k });
             if (ids.Count == 0) return;
             string what = ids.Count == 1 ? "'" + catalog.DisplayName(ids[0]) + "'" : ids.Count + "개 앱";
-            if (MessageBox.Show(this, what + "을(를) 앞으로 기록하지 않으시겠습니까?\n지난 기록은 그대로 남습니다. 설정에서 다시 기록하게 할 수 있습니다.",
-                    "기록 제외", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (RunModal(() => MessageBox.Show(this, what + "을(를) 앞으로 기록하지 않으시겠습니까?\n지난 기록은 그대로 남습니다. 설정에서 다시 기록하게 할 수 있습니다.",
+                    "기록 제외", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)) != DialogResult.Yes) return;
             var settings = new Settings(dataDir);
             var list = settings.Exclude;
             list.AddRange(ids);
@@ -195,7 +202,7 @@ namespace UsageTracker.Ui
             using (var f = new SettingsForm(theme, dataDir, DevMode))
             {
                 f.StartPosition = FormStartPosition.CenterParent;
-                f.ShowDialog(this);
+                RunModal(() => f.ShowDialog(this));
                 if (f.Uninstalled) { uninstalled = true; Close(); return; }
                 if (f.DataChanged) RefreshData();
             }
@@ -233,7 +240,7 @@ namespace UsageTracker.Ui
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            if (sum != null && IsCurrentPeriod()) RefreshData();   // 다시 앞으로 올 때 최신으로
+            if (!inDialog && sum != null && IsCurrentPeriod()) RefreshData();   // 다시 앞으로 올 때 최신으로
         }
     }
 }
