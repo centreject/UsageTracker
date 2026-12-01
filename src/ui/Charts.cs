@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -8,7 +8,8 @@ namespace UsageTracker.Ui
 {
     /// <summary>
     /// 하루 활성 앱 타임라인 띠. 앱마다 고정 색, 선택한 앱 외에는 흐리게.
-    /// 기본은 그날 기록이 있는 시간대만 보여 주고(정시 단위), 휠로 확대·축소, 끌어서 옮기기, 두 번 클릭으로 원래대로.
+    /// 기본은 그날 기록이 있는 시간대만 보여 주고(정시 단위), 휠로 확대·축소, 막대를 끌어 고른 구간으로 확대.
+    /// 확대하면 막대 아래 가로 스크롤바로 옮기고(Shift+휠도), Z로 한 단계 되돌리고, "전체 보기"·두 번 클릭으로 원래대로.
     /// 마우스를 올리면 앱·시각, 누르면 그 앱을 선택한다. 아래에 상위 앱 범례.
     /// </summary>
     sealed class TimelineControl : Control
@@ -39,10 +40,16 @@ namespace UsageTracker.Ui
         public event Action<string> SegmentClicked;
 
         float k;   // 화면 배율 (모니터를 옮기면 바뀐다)
-        int PadX, BarTop, BarH, AxisH, LegendH;
+        int PadX, BarTop, BarH, ScrollH, AxisH, LegendH;
         const double MinSpanMin = 10;
 
-        Point downAt; bool dragging, suppressClick; DateTime dragStartView;
+        // 끌기: 막대 위에서는 구간 고르기(놓으면 그 구간으로 확대), 스크롤바 손잡이에서는 옮기기
+        enum Drag { None, Select, Thumb }
+        Drag drag; Point downAt; bool suppressClick; DateTime thumbStartView; float selX1, selX2;
+        // Z(되돌리기)용 이전 보기 범위. 끌어서 확대·시간대 막대·전체 보기 때 쌓는다 (휠은 한 칸씩이라 쌓지 않음)
+        readonly List<KeyValuePair<DateTime, DateTime>> undo = new List<KeyValuePair<DateTime, DateTime>>();
+        RectangleF resetRect;   // "전체 보기" 단추 (확대했을 때만)
+        bool thumbHot;          // 스크롤바 손잡이 위에 마우스가 있음
 
         public TimelineControl()
         {
@@ -54,8 +61,8 @@ namespace UsageTracker.Ui
         void Rescale()
         {
             k = DeviceDpi / 96f;
-            PadX = S(12); BarTop = S(6); BarH = S(34); AxisH = S(18); LegendH = S(20);
-            Height = BarTop + BarH + AxisH + LegendH + S(6);
+            PadX = S(12); BarTop = S(6); BarH = S(34); ScrollH = S(12); AxisH = S(18); LegendH = S(20);
+            Height = BarTop + BarH + ScrollH + AxisH + LegendH + S(6);
         }
 
         /// <summary>배율이 다른 모니터에서 바로 열릴 때도 핸들 생성 시점의 실제 DPI에 맞춘다.</summary>
@@ -91,7 +98,57 @@ namespace UsageTracker.Ui
             foreach (var s in segs) { double v; totals.TryGetValue(s.AppId, out v); totals[s.AppId] = v + s.Seconds; }
             topLegend = new List<KeyValuePair<string, double>>(totals);
             topLegend.Sort((a, b) => b.Value.CompareTo(a.Value));
+            if (!sameDay) undo.Clear();
             if (!sameDay || !userZoomed) FitToData();
+            Invalidate();
+        }
+
+        /// <summary>기본 보기 범위 (기록이 있는 정시 구간). 스크롤바는 이 범위와 지금 보기를 합친 구간을 나타낸다.</summary>
+        void HomeRange(out DateTime from, out DateTime to)
+        {
+            var vs = viewStart; var ve = viewEnd; bool z = userZoomed;
+            FitToData();
+            from = viewStart; to = viewEnd;
+            viewStart = vs; viewEnd = ve; userZoomed = z;
+        }
+
+        void ScrollRange(out DateTime from, out DateTime to)
+        {
+            HomeRange(out from, out to);
+            if (viewStart < from) from = viewStart;
+            if (viewEnd > to) to = viewEnd;
+        }
+
+        /// <summary>지금 보기가 기본 범위보다 좁아 옮길 곳이 있는지 (스크롤바·전체 보기 단추를 보인다).</summary>
+        bool CanScroll
+        {
+            get { DateTime a, b; ScrollRange(out a, out b); return userZoomed && (viewEnd - viewStart).TotalSeconds < (b - a).TotalSeconds - 1; }
+        }
+
+        void PushUndo()
+        {
+            undo.Add(new KeyValuePair<DateTime, DateTime>(viewStart, viewEnd));
+            if (undo.Count > 20) undo.RemoveAt(0);
+        }
+
+        /// <summary>한 단계 되돌리기 (Z). 되돌릴 것이 없으면 false.</summary>
+        public bool Undo()
+        {
+            if (undo.Count == 0) return false;
+            var r = undo[undo.Count - 1];
+            undo.RemoveAt(undo.Count - 1);
+            SetView(r.Key, r.Value);
+            DateTime a, b; HomeRange(out a, out b);
+            if (r.Key == a && r.Value == b) userZoomed = false;   // 기본 보기로 돌아왔으면 자동 갱신도 기본으로
+            return true;
+        }
+
+        /// <summary>전체 보기 (기본 범위). 되돌릴 수 있게 지금 범위를 쌓는다.</summary>
+        public void ResetView()
+        {
+            if (!userZoomed) return;
+            PushUndo();
+            FitToData();
             Invalidate();
         }
 
@@ -140,6 +197,7 @@ namespace UsageTracker.Ui
             double spanMin = (viewEnd - viewStart).TotalMinutes;
             int step = 360;
             foreach (int st in steps) if (Span * st / spanMin >= S(44)) { step = st; break; }
+            int axisTop = BarTop + BarH + ScrollH;
             using (var pen = new Pen(Theme.Grid))
             using (var tb = new SolidBrush(Theme.Subtle))
             {
@@ -147,12 +205,23 @@ namespace UsageTracker.Ui
                 for (var t = t0; t <= viewEnd; t = t.AddMinutes(step))
                 {
                     float x = X(t);
-                    g.DrawLine(pen, x, BarTop + BarH, x, BarTop + BarH + S(3));
+                    g.DrawLine(pen, x, axisTop - S(2), x, axisTop + S(1));
                     int h = (int)(t - day).TotalHours;
                     string s = step >= 60 ? h.ToString("00") : h.ToString("00") + ":" + t.Minute.ToString("00");
                     var sz = g.MeasureString(s, Font);
-                    g.DrawString(s, Font, tb, Math.Max(0, Math.Min(Width - sz.Width, x - sz.Width / 2)), BarTop + BarH + S(2));
+                    g.DrawString(s, Font, tb, Math.Max(0, Math.Min(Width - sz.Width, x - sz.Width / 2)), axisTop);
                 }
+            }
+
+            // 가로 스크롤바: 확대했을 때만. 손잡이를 끌거나 빈 곳을 누르면 옮긴다
+            RectangleF thumb;
+            if (ScrollGeometry(out thumb))
+            {
+                var bar = ScrollTrack;
+                using (var b = new SolidBrush(Theme.Track)) FillRounded(g, b, bar, bar.Height / 2);
+                // 손잡이는 평소에도 바탕과 확실히 구별되게 (전에는 격자색이라 다크 테마에서 끌 때만 보였다는 피드백), 올리거나 끌면 더 밝게
+                Color tc = drag == Drag.Thumb ? Theme.Text : thumbHot ? Theme.Subtle : Themer.Mix(Theme.Track, Theme.Subtle, 0.6);
+                using (var b = new SolidBrush(tc)) FillRounded(g, b, thumb, thumb.Height / 2);
             }
 
             g.SmoothingMode = SmoothingMode.None;
@@ -179,15 +248,34 @@ namespace UsageTracker.Ui
                     else g.DrawImage(img, ix, iy, ico, ico);
                 }
             }
+            // 끌어서 고르는 중인 구간
+            if (drag == Drag.Select)
+            {
+                float a = Math.Max(track.Left, Math.Min(selX1, selX2)), b2 = Math.Min(track.Right, Math.Max(selX1, selX2));
+                using (var b = new SolidBrush(Color.FromArgb(70, Theme.Accent))) g.FillRectangle(b, a, track.Top, b2 - a, track.Height);
+                using (var p = new Pen(Theme.Accent)) g.DrawRectangle(p, a, track.Top, b2 - a, track.Height - 1);
+            }
             g.Restore(state);
 
             // 범례: 이 날 많이 쓴 앱부터 자리가 되는 만큼. 조작 안내는 마우스를 올렸을 때만 오른쪽에 (범례로 보이지 않게).
-            float lx = PadX, ly = BarTop + BarH + AxisH + S(2);
+            // 확대했을 때는 오른쪽에 "전체 보기" 단추 (Z로 한 단계 되돌리기)
+            float lx = PadX, ly = axisTop + AxisH + S(2);
+            resetRect = RectangleF.Empty;
             using (var tb = new SolidBrush(Theme.Subtle))
             {
-                string hint = topLegend.Count == 0 || !(hover || userZoomed) ? ""
-                    : userZoomed ? "두 번 클릭하면 원래대로" : "마우스 휠로 확대 · 끌어서 이동 · 아래 시간대 막대를 누르면 그 1시간으로";
+                bool zoomed = userZoomed && topLegend.Count > 0;
+                string hint = topLegend.Count == 0 || !(hover || zoomed) ? ""
+                    : zoomed ? "Z: 되돌리기" : "휠: 확대 · 끌기: 구간 확대 · 아래 시간대 막대를 누르면 그 1시간으로";
                 float hintW = hint.Length == 0 ? 0 : g.MeasureString(hint, Font).Width + S(12);
+                if (zoomed)
+                {
+                    const string resetText = "전체 보기";
+                    var rs = g.MeasureString(resetText, Font);
+                    resetRect = new RectangleF(Width - PadX - rs.Width - S(12), ly - S(2), rs.Width + S(12), rs.Height + S(4));
+                    using (var b = new SolidBrush(Theme.Track)) FillRounded(g, b, resetRect, S(4));
+                    using (var b = new SolidBrush(Theme.Text)) g.DrawString(resetText, Font, b, resetRect.X + S(6), resetRect.Y + S(2));
+                    hintW += resetRect.Width + S(8);
+                }
                 for (int i = 0; i < topLegend.Count; i++)
                 {
                     string label = nameOf(topLegend[i].Key);
@@ -215,8 +303,8 @@ namespace UsageTracker.Ui
             return best;
         }
 
-        /// <summary>바깥(시간대별 그래프)에서 범위를 정해 확대.</summary>
-        public void ShowRange(DateTime from, DateTime to) { SetView(from, to); }
+        /// <summary>바깥(시간대별 그래프)에서 범위를 정해 확대. Z로 되돌릴 수 있다.</summary>
+        public void ShowRange(DateTime from, DateTime to) { PushUndo(); SetView(from, to); }
 
         void SetView(DateTime from, DateTime to)
         {
@@ -230,12 +318,57 @@ namespace UsageTracker.Ui
             Invalidate();
         }
 
+        /// <summary>보기 폭은 그대로 두고 시작 시각만 옮긴다 (스크롤바 범위 안에서).</summary>
+        void PanTo(DateTime start, DateTime rangeFrom, DateTime rangeTo)
+        {
+            var span = viewEnd - viewStart;
+            if (start + span > rangeTo) start = rangeTo - span;
+            if (start < rangeFrom) start = rangeFrom;
+            SetView(start, start + span);
+        }
+
+        RectangleF ScrollTrack { get { return new RectangleF(PadX, BarTop + BarH + S(4), Span, S(6)); } }
+
+        /// <summary>스크롤바 손잡이 위치. 옮길 곳이 없으면(기본 보기) false.</summary>
+        bool ScrollGeometry(out RectangleF thumb)
+        {
+            thumb = RectangleF.Empty;
+            if (!CanScroll) return false;
+            DateTime a, b; ScrollRange(out a, out b);
+            double total = (b - a).TotalSeconds;
+            var t = ScrollTrack;
+            float w = Math.Max(S(24), (float)((viewEnd - viewStart).TotalSeconds / total * t.Width));
+            double room = total - (viewEnd - viewStart).TotalSeconds;   // 옮길 수 있는 시간
+            float x = t.Left + (room <= 0 ? 0 : (float)((viewStart - a).TotalSeconds / room * (t.Width - w)));
+            thumb = new RectangleF(x, t.Top, w, t.Height);
+            return true;
+        }
+
+        bool OnScrollBar(Point p)
+        {
+            var t = ScrollTrack;
+            return p.Y >= t.Top - S(4) && p.Y <= t.Bottom + S(4) && p.X >= t.Left && p.X <= t.Right;
+        }
+
+        bool OnBar(Point p) { return p.Y >= BarTop - 4 && p.Y <= BarTop + BarH + 2 && p.X >= PadX && p.X <= PadX + Span; }
+
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            var at = TimeAt(e.X);
-            double f = e.Delta > 0 ? 0.7 : 1 / 0.7;
-            SetView(at.AddSeconds((viewStart - at).TotalSeconds * f), at.AddSeconds((viewEnd - at).TotalSeconds * f));
+            if ((ModifierKeys & Keys.Shift) != 0)
+            {
+                // Shift+휠: 옆으로 옮기기 (보기 폭의 15%씩)
+                if (!CanScroll) return;
+                DateTime a, b; ScrollRange(out a, out b);
+                double step = (viewEnd - viewStart).TotalSeconds * 0.15 * (e.Delta > 0 ? -1 : 1);
+                PanTo(viewStart.AddSeconds(step), a, b);
+            }
+            else
+            {
+                var at = TimeAt(e.X);
+                double f = e.Delta > 0 ? 0.7 : 1 / 0.7;
+                SetView(at.AddSeconds((viewStart - at).TotalSeconds * f), at.AddSeconds((viewEnd - at).TotalSeconds * f));
+            }
             lastTip = null; tip.Hide(this);
         }
 
@@ -243,33 +376,67 @@ namespace UsageTracker.Ui
         {
             base.OnMouseDown(e);
             Focus();   // 휠 입력을 받도록
-            if (e.Button == MouseButtons.Left) { downAt = e.Location; dragging = false; suppressClick = false; dragStartView = viewStart; }
+            if (e.Button != MouseButtons.Left) return;
+            downAt = e.Location; drag = Drag.None; suppressClick = false;
+            if (!resetRect.IsEmpty && resetRect.Contains(e.Location)) { ResetView(); suppressClick = true; return; }
+            RectangleF thumb;
+            if (ScrollGeometry(out thumb) && OnScrollBar(e.Location))
+            {
+                suppressClick = true;
+                if (e.X >= thumb.Left && e.X <= thumb.Right) { drag = Drag.Thumb; thumbStartView = viewStart; Invalidate(); return; }
+                // 손잡이 밖을 누르면 그 자리가 가운데 오게 옮긴다
+                DateTime a, b; ScrollRange(out a, out b);
+                var t = ScrollTrack;
+                var at = a.AddSeconds((e.X - t.Left) / t.Width * (b - a).TotalSeconds);
+                PanTo(at.AddSeconds(-(viewEnd - viewStart).TotalSeconds / 2), a, b);
+            }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left && dragging)
+            if (e.Button != MouseButtons.Left) return;
+            if (drag == Drag.Select)
             {
-                dragging = false;
+                // 고른 구간으로 확대 (Z로 되돌릴 수 있게 지금 범위를 쌓는다)
+                float x1 = Math.Max(PadX, Math.Min(selX1, selX2)), x2 = Math.Min(PadX + Span, Math.Max(selX1, selX2));
+                if (x2 - x1 >= 3)
+                {
+                    PushUndo();
+                    SetView(TimeAt(x1), TimeAt(x2));
+                }
                 suppressClick = true;   // 직후의 MouseClick만 무시하고, 밖에서 놓아도 다음 클릭은 정상 동작하게
-                Cursor = Cursors.Default;
             }
+            else if (drag == Drag.Thumb) suppressClick = true;
+            drag = Drag.None;
+            Cursor = Cursors.Default;
+            Invalidate();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left && (dragging || Math.Abs(e.X - downAt.X) > 4))
+            if (e.Button == MouseButtons.Left && drag == Drag.Thumb)
             {
-                dragging = true;
-                double secPerPx = (viewEnd - viewStart).TotalSeconds / Span;
-                var span = viewEnd - viewStart;
-                var from = dragStartView.AddSeconds(-(e.X - downAt.X) * secPerPx);
-                SetView(from, from + span);
-                Cursor = Cursors.SizeWE;
-                lastTip = null; tip.Hide(this);
+                DateTime a, b; ScrollRange(out a, out b);
+                RectangleF thumb; ScrollGeometry(out thumb);
+                double room = (b - a).TotalSeconds - (viewEnd - viewStart).TotalSeconds;
+                double secPerPx = room / Math.Max(1, ScrollTrack.Width - thumb.Width);
+                PanTo(thumbStartView.AddSeconds((e.X - downAt.X) * secPerPx), a, b);
                 return;
             }
+            if (e.Button == MouseButtons.Left && (drag == Drag.Select || (drag == Drag.None && OnBar(downAt) && Math.Abs(e.X - downAt.X) > 4)))
+            {
+                if (drag != Drag.Select) { drag = Drag.Select; selX1 = downAt.X; }
+                selX2 = e.X;
+                Cursor = Cursors.IBeam;
+                lastTip = null; tip.Hide(this);
+                Invalidate();
+                return;
+            }
+            RectangleF th;
+            bool hot = ScrollGeometry(out th) && OnScrollBar(e.Location) && e.X >= th.Left && e.X <= th.Right;
+            if (hot != thumbHot) { thumbHot = hot; Invalidate(); }
+            if (!resetRect.IsEmpty && resetRect.Contains(e.Location)) { Cursor = Cursors.Hand; tip.Hide(this); lastTip = null; return; }
             var s = Hit(e.Location);
             string text = s == null ? null
                 : nameOf(s.AppId) + "\n" + Fmt.Clock(s.Start) + "–" + Fmt.Clock(s.End) + " (" + Fmt.Long(s.Seconds) + ")";
@@ -281,7 +448,7 @@ namespace UsageTracker.Ui
             Cursor = s == null ? Cursors.Default : Cursors.Hand;
         }
 
-        protected override void OnMouseLeave(EventArgs e) { lastTip = null; tip.Hide(this); hover = false; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { lastTip = null; tip.Hide(this); hover = false; thumbHot = false; Invalidate(); }
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
 
@@ -289,7 +456,7 @@ namespace UsageTracker.Ui
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
-            if (suppressClick || dragging) { suppressClick = false; dragging = false; return; }
+            if (suppressClick || drag != Drag.None) { suppressClick = false; return; }
             var s = Hit(e.Location);
             if (s != null && SegmentClicked != null) SegmentClicked(s.AppId);
         }
@@ -297,8 +464,7 @@ namespace UsageTracker.Ui
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            FitToData();
-            Invalidate();
+            if (OnBar(e.Location)) ResetView();   // 막대를 두 번 누르면 전체 보기 (스크롤바·단추의 빠른 두 번 누름은 제외)
         }
 
         public static void FillRounded(Graphics g, Brush b, RectangleF r, float radius)

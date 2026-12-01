@@ -234,6 +234,11 @@ namespace UsageTracker.Ui
             else if (e.KeyCode == Keys.F2 && list.Focused) { Rename(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Left) { MovePeriod(-1); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Right) { MovePeriod(1); e.Handled = true; }
+            // Z (Ctrl+Z도): 타임라인 확대 한 단계 되돌리기. 검색칸에 글자를 칠 때는 빼고
+            else if (e.KeyCode == Keys.Z && !e.Alt && !e.Shift && !(ActiveControl is TextBox) && period == Period.Day && timeline.Visible)
+            {
+                if (timeline.Undo()) { e.Handled = true; e.SuppressKeyPress = true; }
+            }
             base.OnKeyDown(e);
         }
 
