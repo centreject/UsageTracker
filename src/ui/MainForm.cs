@@ -52,6 +52,7 @@ namespace UsageTracker.Ui
         bool sortAsc;
         bool recorderAlive;
         bool uninstalled;
+        bool inDialog;
 
         // 컨트롤
         TableLayoutPanel rootLayout;

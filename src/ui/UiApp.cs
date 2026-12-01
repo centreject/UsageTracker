@@ -33,15 +33,19 @@ namespace UsageTracker.Ui
                 else if (a == "--yes") autoYes = true;   // 시험용: 팝업 없이 바로 업데이트 (시험 폴더 --data=와 함께일 때만)
             }
 
+            // 시험 폴더(--data=)로 연 창·설정·업데이트 확인은 폴더마다 분리해 설치본과 서로 막지 않게 한다
+            string suffix = devMode ? "." + Program.Fnv(dataDir.TrimEnd('\\').ToLowerInvariant()) : "";
+
             if (updateCheck)
             {
                 // 일주일에 한 번 기록 모드가 띄우거나(자동), 설정의 "지금 확인"(manual)으로 띄운다. 끝나면 바로 종료.
                 bool first;
-                using (var m = new Mutex(true, "Local\\UsageTracker.Update", out first))
+                using (var m = new Mutex(true, "Local\\UsageTracker.Update" + suffix, out first))
                 {
-                    if (!first) { if (manual) Activate("업데이트 - 사용 시간 기록"); return 0; }
+                    if (!first) { if (manual && !devMode) Activate("업데이트 - 사용 시간 기록"); return 0; }
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
+                    Application.ThreadException += (s, e) => ErrorLog.Write("ui", e.Exception);
                     return Updater.Run(dataDir, manual, devMode, autoYes && devMode);
                 }
             }
@@ -50,18 +54,18 @@ namespace UsageTracker.Ui
             {
                 // 트레이 "설정...": 설정 창만 띄운다 (메인 창과 따로)
                 bool first;
-                using (var m = new Mutex(true, "Local\\UsageTracker.Settings", out first))
+                using (var m = new Mutex(true, "Local\\UsageTracker.Settings" + suffix, out first))
                 {
-                    if (!first) { Activate("설정 - 사용 시간 기록"); return 0; }
+                    if (!first) { if (!devMode) Activate("설정 - 사용 시간 기록"); return 0; }
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
+                    Application.ThreadException += (s, e) => ErrorLog.Write("ui", e.Exception);
                     Application.Run(new SettingsForm(Theme.FromSystem(), dataDir, devMode));
                 }
                 return 0;
             }
             bool created;
-            // 시험 폴더(--data=)로 연 창은 폴더마다 따로 띄운다. 실제 창을 앞으로 가져오지 않게.
-            string uiMutex = "Local\\UsageTracker.UI" + (devMode ? "." + Program.Fnv(dataDir.TrimEnd('\\').ToLowerInvariant()) : "");
+            string uiMutex = "Local\\UsageTracker.UI" + suffix;
             using (var mutex = new Mutex(true, uiMutex, out created))
             {
                 if (!created)

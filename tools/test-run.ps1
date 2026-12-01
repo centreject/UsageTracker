@@ -21,7 +21,7 @@ if ($Kill) { Stop-Process -Id $p.Id; "killed" }
 else {
     Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);'
     $h = [W.U]::FindWindow('UsageTracker.Recorder', 'UsageTracker.Recorder|' + [IO.Path]::GetFullPath($Data).TrimEnd('\').ToLowerInvariant())   # only our own data folder's recorder
-    [void][W.U]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    if ($h -ne [IntPtr]::Zero) { [void][W.U]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     $p.WaitForExit(5000) | Out-Null
     "closed gracefully: $($p.HasExited)"
 }

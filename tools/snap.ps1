@@ -14,8 +14,13 @@ $h = [SN.U]::FindWindow([NullString]::Value, $Title)
 if ($h -eq [IntPtr]::Zero) { throw "window '$Title' not found" }
 $r = New-Object SN.U+RECT; [void][SN.U]::GetWindowRect($h, [ref]$r)
 $bmp = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
-$g = [Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
-[void][SN.U]::PrintWindow($h, $hdc, 2)   # PW_RENDERFULLCONTENT
-$g.ReleaseHdc($hdc); $g.Dispose()
-$bmp.Save($Out, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+try {
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    try {
+        $hdc = $g.GetHdc()
+        try { [void][SN.U]::PrintWindow($h, $hdc, 2) }   # PW_RENDERFULLCONTENT
+        finally { $g.ReleaseHdc($hdc) }
+    } finally { $g.Dispose() }
+    $bmp.Save($Out, [Drawing.Imaging.ImageFormat]::Png)
+} finally { $bmp.Dispose() }
 "saved $Out"

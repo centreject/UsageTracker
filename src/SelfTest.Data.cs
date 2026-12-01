@@ -200,5 +200,34 @@ namespace UsageTracker
             days = UsageReader.DaysUsed(null, new DateTime(2026, 3, 1), new DateTime(2026, 3, 8), 60, out streak);
             True("기록 없으면 0일", days == 0 && streak == 0);
         }
+
+        static void T54_MonthBoundaryLastUsed()
+        {
+            string dir = NewDir();
+            var u = new UTF8Encoding(false);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 11, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-11-30 23:55:00\ta.exe\r\n" +
+                "F\t2026-11-30 23:58:00\r\n", u);
+
+            var decNow = new DateTime(2026, 12, 1, 0, 2, 0);
+            True("새 달 파일 생성 전 전달 열린 구간은 지금 사용 중",
+                UsageReader.LastUsed(dir, new[] { "a.exe" }, decNow, 'A', true) == decNow);
+            True("기록기 꺼짐이면 마지막 저장 시각",
+                UsageReader.LastUsed(dir, new[] { "a.exe" }, decNow, 'A', false) == new DateTime(2026, 11, 30, 23, 58, 0));
+
+            // 새 달 파일이 생긴 뒤에는 전달의 닫히지 않은 O를 현재 사용 중으로 오인하지 않는다
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 12, 1)),
+                "V\t1\r\nF\t2026-12-01 00:05:00\r\n", u);
+            True("새 달 파일 존재 시 전달 미복구 O 무시",
+                UsageReader.LastUsed(dir, new[] { "a.exe" }, new DateTime(2026, 12, 1, 0, 6, 0), 'A', true) == null);
+
+            // AtomicFile 덮어쓰기 후 임시 파일(.tmp) 잔여 없음
+            string cfg = Path.Combine(dir, "sample.ini");
+            AtomicFile.WriteAllText(cfg, "k=1\r\n");
+            AtomicFile.WriteAllText(cfg, "k=2\r\n");
+            True("AtomicFile 덮어쓰기 성공 및 .tmp 미잔류",
+                File.ReadAllText(cfg, u) == "k=2\r\n" && Directory.GetFiles(dir, "*.tmp").Length == 0);
+        }
     }
 }

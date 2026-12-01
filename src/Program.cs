@@ -268,7 +268,6 @@ namespace UsageTracker
                 {
                     case Native.WM_TIMER:
                         OnTimer(wParam);
-                        UpdateTip();
                         return IntPtr.Zero;
 
                     case Tray.CallbackMessage:
@@ -302,7 +301,7 @@ namespace UsageTracker
                         return (IntPtr)1;
 
                     case Native.WM_TIMECHANGE:
-                        if (tracker.OnTimeChanged()) UpdateTip();
+                        if (tracker.OnTimeChanged()) { UpdateIdleTimer(); UpdateTip(); }
                         return IntPtr.Zero;
 
                     case Native.WM_QUERYENDSESSION:
@@ -322,6 +321,7 @@ namespace UsageTracker
                         if (!RecorderLink.ParseData(lParam, out op, out ids)) return IntPtr.Zero;
                         if (op == RecorderLink.OpDelete) tracker.DeleteApps(ids);
                         else tracker.ResetAll();
+                        UpdateIdleTimer();
                         UpdateTip();
                         return (IntPtr)1;
 
@@ -368,17 +368,25 @@ namespace UsageTracker
             else if (id == TimerPauseId)
             {
                 Native.KillTimer(hwnd, TimerPauseId);
-                if (tracker.IsPaused && tracker.PauseUntil != DateTime.MaxValue) tracker.SetPause(0);
+                if (tracker.IsPaused && tracker.PauseUntil != DateTime.MaxValue)
+                {
+                    tracker.SetPause(0);
+                    UpdateIdleTimer();
+                    UpdateTip();
+                }
             }
             else if (id == TimerUwpRetryId)
             {
                 Native.KillTimer(hwnd, TimerUwpRetryId);
                 if (!tracker.HasActiveApp) tracker.OnForeground(Native.GetForegroundWindow());
                 UpdateIdleTimer();
+                UpdateTip();
             }
             else if (id == TimerForegroundId)
             {
-                tracker.PollForeground();
+                IntPtr cur = Native.GetForegroundWindow();
+                bool retryUwp = cur != IntPtr.Zero && Native.ClassName(cur) == "ApplicationFrameWindow";
+                if (tracker.PollForeground(retryUwp)) UpdateTip();
                 UpdateIdleTimer();   // 다시 확인 기한(10초)이 지나면 타이머를 끈다
             }
         }

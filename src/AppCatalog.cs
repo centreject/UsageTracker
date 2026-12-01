@@ -96,7 +96,7 @@ namespace UsageTracker
                 return best == int.MaxValue ? 0 : best;
             }
             int v;
-            return slots.TryGetValue(key, out v) ? v : Math.Abs(key.GetHashCode());
+            return slots.TryGetValue(key, out v) ? v : (key.GetHashCode() & 0x7FFFFFFF);
         }
         Dictionary<string, int> slots;
 

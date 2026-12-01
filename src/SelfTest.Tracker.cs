@@ -594,5 +594,49 @@ namespace UsageTracker
             Near("자정 이전(전날) 미침범", 0, Get(Sum(dir2, env2.Base).Active, "v.exe"));
             Near("자정 이후(오늘) 120초만 기록", 120, Get(Sum(dir2, env2.Base.AddDays(1)).Active, "v.exe"));
         }
+
+        static void T53_ForegroundRecoveryAndPrivacy()
+        {
+            var env = NewEnv(); string dir = NewDir();
+            env.Windows[(IntPtr)1] = "a.exe";
+            env.Windows[(IntPtr)2] = "game.exe";
+            env.Windows[(IntPtr)3] = "b.exe";
+            env.Windows[(IntPtr)4] = null;
+            env.Windows[(IntPtr)5] = null;
+            var t = NewTracker(env, dir);
+            t.SetExcluded(new[] { "game.exe" });
+
+            // 1) fgApp이 있는 상태에서 창 바뀜 알림이 빠져도 1분 주기 Tick이 실제 맨 앞 창(b.exe)으로 보정
+            env.At(20); env.FgHwnd = (IntPtr)1; t.OnForeground((IntPtr)1);
+            env.At(60); env.FgHwnd = (IntPtr)3;   // OnForeground 누락 시뮬레이션
+            t.Tick();
+            True("Tick에서 누락된 창 전환 복구", t.StatusText().Contains("b.exe"));
+
+            // 2) 느린 UWP 프레임(같은 핸들)이 500ms 뒤에 내부 창을 만들면 retrySameWindow로 1초 폴링에서 복구
+            env.At(70); env.FgHwnd = (IntPtr)4; t.OnForeground((IntPtr)4);
+            True("미인식 창은 1초 폴링 대상", t.NeedsForegroundPoll);
+            env.Windows[(IntPtr)4] = "calc.exe";
+            env.At(71);
+            True("일반 폴링은 같은 핸들 무시", !t.PollForeground(false));
+            True("UWP 재확인 폴링은 같은 핸들 복구", t.PollForeground(true) && !t.NeedsForegroundPoll && t.HasActiveApp);
+
+            // 3) 삭제·제외·전체 초기화 시 트레이 툴팁의 마지막 앱 이름(lastActiveApp)도 비워진다
+            env.At(80); env.FgHwnd = (IntPtr)5; t.OnForeground((IntPtr)5);   // 작업 표시줄
+            True("삭제 전에는 마지막 앱 표시", t.StatusText() == "기록 중: calc.exe");
+            t.DeleteApps(new[] { "calc.exe" });
+            True("삭제 후 마지막 앱 이름 제거", t.StatusText() == "기록 중");
+
+            env.At(90); env.FgHwnd = (IntPtr)3; t.OnForeground((IntPtr)3);
+            env.At(95); env.FgHwnd = (IntPtr)5; t.OnForeground((IntPtr)5);
+            t.SetExcluded(new[] { "game.exe", "b.exe" });
+            True("제외 후 마지막 앱 이름 제거", t.StatusText() == "기록 중");
+
+            env.At(100); env.FgHwnd = (IntPtr)1; t.OnForeground((IntPtr)1);
+            env.At(105); env.FgHwnd = (IntPtr)5; t.OnForeground((IntPtr)5);
+            t.ResetAll();
+            True("초기화 후 마지막 앱 이름 제거", t.StatusText() == "기록 중");
+
+            t.Shutdown();
+        }
     }
 }

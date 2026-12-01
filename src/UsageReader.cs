@@ -227,10 +227,12 @@ namespace UsageTracker
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
             var month = new DateTime(now.Year, now.Month, 1);
             // 해석 캐시를 쓰므로, 화면에 보이는 기간의 파일은 다시 읽지 않는다
+            bool sawCurrentMonth = false;
             for (int i = 0; i < 24; i++, month = month.AddMonths(-1))
             {
                 var pf = Parse(SessionFormat.FileFor(dir, month));
                 if (pf == null) continue;
+                if (i == 0) sawCurrentMonth = true;
                 DateTime best = DateTime.MinValue;
                 // 그룹 내 여러 앱이 같은 초(예: 자정 분할)에 시작해도 서로 지워지지 않게 앱 ID까지 키에 포함한다
                 var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -242,7 +244,7 @@ namespace UsageTracker
                     if (r.End > best) best = r.End;
                     open.Remove(k);
                 }
-                if (open.Count > 0 && i == 0)
+                if (open.Count > 0 && (i == 0 || (i == 1 && !sawCurrentMonth)))
                 {
                     if (recorderAlive) return now;
                     if (pf.LastFlush > best) best = pf.LastFlush;
