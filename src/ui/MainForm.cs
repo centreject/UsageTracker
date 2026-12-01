@@ -59,7 +59,7 @@ namespace UsageTracker.Ui
         readonly Button prevBtn = new Themer.FlatButton(), nextBtn = new Themer.FlatButton(), todayBtn = new Themer.FlatButton();
         readonly Label periodLabel = new Label();
         readonly TimelineControl timeline = new TimelineControl();
-        readonly ListView list = new ListView();
+        readonly AppListView list = new AppListView();
         readonly SplitContainer split = new SplitContainer();
         readonly TableLayoutPanel detail = new TableLayoutPanel();
         readonly HourlyChart hourly = new HourlyChart();

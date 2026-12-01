@@ -8,6 +8,58 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>
+    /// 앱 목록. 혼자 선택된 줄을 한 번 더 누르면 선택을 푼다 (목록이 꽉 차 빈 공간을 누를 수 없을 때도 취소할 수 있게).
+    /// 빠르게 두 번 누르기(이름 바꾸기)와 구별하려고 더블클릭 시간만큼 기다렸다가 푼다.
+    /// 그 사이 두 번째 누름이 오면 Windows가 WM_LBUTTONDBLCLK로 보내므로 그때 대기 중인 해제를 취소한다.
+    /// 이미 선택된 줄의 누름은 기본 처리에 넘기지 않는다: 기본 목록은 그때 더블클릭 시간 뒤에 그 줄을 다시 선택해
+    /// 여기서 푼 선택을 되돌린다 (끌어 놓기·이름 편집용 동작이라 이 목록에는 필요 없다).
+    /// </summary>
+    sealed class AppListView : ListView
+    {
+        const int WM_LBUTTONDOWN = 0x0201, WM_LBUTTONDBLCLK = 0x0203;
+        readonly Timer deselect = new Timer();
+
+        /// <summary>이 자리를 누르면 선택을 풀지 않는다 (예: 즐겨찾기 별).</summary>
+        public Func<ListViewItem, int, bool> KeepSelectionAt;
+
+        public AppListView()
+        {
+            deselect.Tick += (s, e) => { deselect.Stop(); SelectedItems.Clear(); };
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_LBUTTONDOWN)
+            {
+                deselect.Stop();
+                int lp = m.LParam.ToInt32();
+                int x = (short)(lp & 0xFFFF), y = (short)((lp >> 16) & 0xFFFF);
+                var item = HitTest(new Point(x, y)).Item;
+                bool soleSelected = item != null && item.Selected && SelectedItems.Count == 1
+                    && (ModifierKeys & (Keys.Control | Keys.Shift)) == 0;
+                if (soleSelected && (KeepSelectionAt == null || !KeepSelectionAt(item, x)))
+                {
+                    if (!Focused) Focus();
+                    deselect.Interval = Math.Max(100, SystemInformation.DoubleClickTime);
+                    deselect.Start();
+                    return;
+                }
+            }
+            else if (m.Msg == WM_LBUTTONDBLCLK)
+            {
+                deselect.Stop();
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) deselect.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
     /// 목록 머리글에 마우스를 올리면 그 열의 뜻을 풍선 도움말로 보여 준다 ("활성 시간"과 "실행 시간"이 무엇이 다른지 등).
     /// 머리글은 목록과 다른 창이라 목록의 마우스 이벤트로는 알 수 없어 머리글 창 메시지를 직접 본다.
     /// </summary>
