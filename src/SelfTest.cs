@@ -107,6 +107,7 @@ namespace UsageTracker
                 { "T52 업데이트 서명·설정 보존·미래 파일 복구·오류 로그 돌리기", T52_SignatureAndFiles },
                 { "T53 창 전환 누락 복구·느린 UWP 재판별·툴팁 잔류 방지", T53_ForegroundRecoveryAndPrivacy },
                 { "T54 월말 자정 직후 마지막 사용·임시 파일 정리", T54_MonthBoundaryLastUsed },
+                { "T55 앱 통계 1회 집계·비일 타임라인 생략·프로세스 스냅숏 폴백", T55_PerfStatsAndSnapshot },
             };
             foreach (var kv in tests)
             {
@@ -163,13 +164,14 @@ namespace UsageTracker
                                      Tuple.Create("월", end.AddMonths(-1)), Tuple.Create("년", end.AddDays(-365)) };
                 foreach (var r in ranges)
                 {
+                    bool isDay = r.Item1 == "일";
                     var sw = Stopwatch.StartNew();
                     var segs = UsageReader.Read(dir, r.Item2, end, end.AddDays(1), false);
-                    var sum = UsageReader.Summarize(segs, id => id, r.Item2, end);
+                    var sum = UsageReader.Summarize(segs, id => id, r.Item2, end, isDay);
                     sw.Stop();
                     var sw2 = Stopwatch.StartNew();   // 두 번째: 해석 캐시 사용 (화면 갱신 상황)
                     segs = UsageReader.Read(dir, r.Item2, end, end.AddDays(1), false);
-                    UsageReader.Summarize(segs, id => id, r.Item2, end);
+                    UsageReader.Summarize(segs, id => id, r.Item2, end, isDay);
                     sw2.Stop();
                     sb.AppendFormat("{0}: 처음 {1:N0}ms, 다시 {2:N0}ms (구간 {3:N0}개, 앱 {4}개)\r\n",
                         r.Item1, sw.ElapsedMilliseconds, sw2.ElapsedMilliseconds, segs.Count, sum.Active.Count);

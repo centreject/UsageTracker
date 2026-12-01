@@ -18,23 +18,25 @@ namespace UsageTracker.Ui
         List<KeyValuePair<string, double>> topLegend = new List<KeyValuePair<string, double>>();
         DateTime day;
         DateTime viewStart, viewEnd;   // 보이는 범위
+        DateTime homeStart, homeEnd;   // 기본 보기 범위 (SetData에서 한 번만 계산)
         bool userZoomed;               // 사용자가 확대·이동했으면 자동 갱신 때 범위를 유지
         Func<string, string> nameOf = k => k;
         readonly ToolTip tip = new ToolTip { InitialDelay = 0, ReshowDelay = 0, AutoPopDelay = 10000 };
+        System.Drawing.Imaging.ImageAttributes fadedAttr;
         string lastTip;
         public Theme Theme = Theme.Light();
         public Func<string, Color> ColorOf = k => Color.Gray;
         /// <summary>앱 아이콘 (구간 안에 그린다). 없으면 색만.</summary>
         public Func<string, Image> IconOf;
 
-        static void DrawFaded(Graphics g, Image img, float x, float y, int size)
+        void DrawFaded(Graphics g, Image img, float x, float y, int size)
         {
-            using (var attr = new System.Drawing.Imaging.ImageAttributes())
+            if (fadedAttr == null)
             {
-                var m = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.3f };   // 고른 앱이 아니면 아이콘도 흐리게
-                attr.SetColorMatrix(m);
-                g.DrawImage(img, new Rectangle((int)x, (int)y, size, size), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, attr);
+                fadedAttr = new System.Drawing.Imaging.ImageAttributes();
+                fadedAttr.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.3f });   // 고른 앱이 아니면 아이콘도 흐리게
             }
+            g.DrawImage(img, new Rectangle((int)x, (int)y, size, size), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, fadedAttr);
         }
         public string Selected;
         public event Action<string> SegmentClicked;
@@ -55,7 +57,7 @@ namespace UsageTracker.Ui
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Rescale();
-            viewStart = DateTime.Today; viewEnd = viewStart.AddDays(1);
+            viewStart = homeStart = DateTime.Today; viewEnd = homeEnd = viewStart.AddDays(1);
         }
 
         void Rescale()
@@ -82,7 +84,11 @@ namespace UsageTracker.Ui
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) tip.Dispose();
+            if (disposing)
+            {
+                tip.Dispose();
+                if (fadedAttr != null) { fadedAttr.Dispose(); fadedAttr = null; }
+            }
             base.Dispose(disposing);
         }
 
@@ -98,23 +104,16 @@ namespace UsageTracker.Ui
             foreach (var s in segs) { double v; totals.TryGetValue(s.AppId, out v); totals[s.AppId] = v + s.Seconds; }
             topLegend = new List<KeyValuePair<string, double>>(totals);
             topLegend.Sort((a, b) => b.Value.CompareTo(a.Value));
+            ComputeHomeRange(out homeStart, out homeEnd);
             if (!sameDay) undo.Clear();
             if (!sameDay || !userZoomed) FitToData();
             Invalidate();
         }
 
-        /// <summary>기본 보기 범위 (기록이 있는 정시 구간). 스크롤바는 이 범위와 지금 보기를 합친 구간을 나타낸다.</summary>
-        void HomeRange(out DateTime from, out DateTime to)
-        {
-            var vs = viewStart; var ve = viewEnd; bool z = userZoomed;
-            FitToData();
-            from = viewStart; to = viewEnd;
-            viewStart = vs; viewEnd = ve; userZoomed = z;
-        }
-
+        /// <summary>기본 보기 범위와 지금 보기를 합친 스크롤바 전체 범위.</summary>
         void ScrollRange(out DateTime from, out DateTime to)
         {
-            HomeRange(out from, out to);
+            from = homeStart; to = homeEnd;
             if (viewStart < from) from = viewStart;
             if (viewEnd > to) to = viewEnd;
         }
@@ -138,8 +137,7 @@ namespace UsageTracker.Ui
             var r = undo[undo.Count - 1];
             undo.RemoveAt(undo.Count - 1);
             SetView(r.Key, r.Value);
-            DateTime a, b; HomeRange(out a, out b);
-            if (r.Key == a && r.Value == b) userZoomed = false;   // 기본 보기로 돌아왔으면 자동 갱신도 기본으로
+            if (r.Key == homeStart && r.Value == homeEnd) userZoomed = false;   // 기본 보기로 돌아왔으면 자동 갱신도 기본으로
             return true;
         }
 
@@ -153,20 +151,24 @@ namespace UsageTracker.Ui
         }
 
         /// <summary>기록이 있는 첫 정시부터 마지막 정시까지. 기록이 없으면 하루 전체.</summary>
-        void FitToData()
+        void ComputeHomeRange(out DateTime from, out DateTime to)
         {
-            userZoomed = false;
-            if (segs.Count == 0) { viewStart = day; viewEnd = day.AddDays(1); return; }
+            if (segs.Count == 0) { from = day; to = day.AddDays(1); return; }
             DateTime a = DateTime.MaxValue, b = DateTime.MinValue;
             foreach (var s in segs) { if (s.Start < a) a = s.Start; if (s.End > b) b = s.End; }
             if (a < day) a = day;
             if (b > day.AddDays(1)) b = day.AddDays(1);
-            var from = new DateTime(a.Year, a.Month, a.Day, a.Hour, 0, 0);
-            var to = new DateTime(b.Year, b.Month, b.Day, b.Hour, 0, 0);
+            from = new DateTime(a.Year, a.Month, a.Day, a.Hour, 0, 0);
+            to = new DateTime(b.Year, b.Month, b.Day, b.Hour, 0, 0);
             if (to < b) to = to.AddHours(1);
             if ((to - from).TotalHours < 2) to = from.AddHours(2);
             if (to > day.AddDays(1)) { to = day.AddDays(1); from = to.AddHours(-2); }
-            viewStart = from; viewEnd = to;
+        }
+
+        void FitToData()
+        {
+            userZoomed = false;
+            viewStart = homeStart; viewEnd = homeEnd;
         }
 
         float BarLeft { get { return PadX; } }
@@ -227,6 +229,8 @@ namespace UsageTracker.Ui
             g.SmoothingMode = SmoothingMode.None;
             var state = g.Save();
             g.SetClip(track);
+            int ico = S(16);
+            using (var segBrush = new SolidBrush(Theme.Accent))
             foreach (var s in segs)
             {
                 if (s.End <= viewStart || s.Start >= viewEnd) continue;
@@ -234,17 +238,16 @@ namespace UsageTracker.Ui
                 float vx1 = Math.Max(x1, track.Left), vx2 = Math.Min(x2, track.Right);
                 if (vx2 <= vx1) continue;
                 var c = ColorOf(s.AppId);
-                if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
-                    c = Color.FromArgb(55, c);
-                using (var b = new SolidBrush(c)) g.FillRectangle(b, vx1, BarTop + S(2), Math.Max(1, vx2 - vx1), BarH - S(4));
+                bool faded = Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase);
+                if (faded) c = Color.FromArgb(55, c);
+                segBrush.Color = c;
+                g.FillRectangle(segBrush, vx1, BarTop + S(2), Math.Max(1, vx2 - vx1), BarH - S(4));
                 // 칸이 넉넉하면 앱 아이콘을 보이는 구간 가운데에: 색만으로는 어떤 앱인지 알기 어렵다는 피드백
-                int ico = S(16);
                 var img = IconOf == null ? null : IconOf(s.AppId);
                 if (img != null && vx2 - vx1 >= ico + S(8))
                 {
                     float ix = (vx1 + vx2 - ico) / 2, iy = BarTop + (BarH - ico) / 2f;
-                    if (Selected != null && !string.Equals(Selected, s.AppId, StringComparison.OrdinalIgnoreCase))
-                        DrawFaded(g, img, ix, iy, ico);
+                    if (faded) DrawFaded(g, img, ix, iy, ico);
                     else g.DrawImage(img, ix, iy, ico, ico);
                 }
             }
@@ -333,12 +336,14 @@ namespace UsageTracker.Ui
         bool ScrollGeometry(out RectangleF thumb)
         {
             thumb = RectangleF.Empty;
-            if (!CanScroll) return false;
+            if (!userZoomed) return false;
             DateTime a, b; ScrollRange(out a, out b);
             double total = (b - a).TotalSeconds;
+            double spanSec = (viewEnd - viewStart).TotalSeconds;
+            if (spanSec >= total - 1) return false;
             var t = ScrollTrack;
-            float w = Math.Max(S(24), (float)((viewEnd - viewStart).TotalSeconds / total * t.Width));
-            double room = total - (viewEnd - viewStart).TotalSeconds;   // 옮길 수 있는 시간
+            float w = Math.Max(S(24), (float)(spanSec / total * t.Width));
+            double room = total - spanSec;   // 옮길 수 있는 시간
             float x = t.Left + (room <= 0 ? 0 : (float)((viewStart - a).TotalSeconds / room * (t.Width - w)));
             thumb = new RectangleF(x, t.Top, w, t.Height);
             return true;
@@ -499,6 +504,7 @@ namespace UsageTracker.Ui
         float k;
         int PadR, PadT, PadB;
         int PadL = 52;   // 세로축 글자 폭에 맞춰 그릴 때마다 다시 정한다
+        Font boldFont, boldBase;
 
         public HourlyChart()
         {
@@ -527,7 +533,11 @@ namespace UsageTracker.Ui
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) tip.Dispose();
+            if (disposing)
+            {
+                tip.Dispose();
+                if (boldFont != null) { boldFont.Dispose(); boldFont = null; boldBase = null; }
+            }
             base.Dispose(disposing);
         }
 
@@ -588,8 +598,13 @@ namespace UsageTracker.Ui
             if (plot.Width <= 0 || plot.Height <= 0 || values.Length == 0) return;
 
             // 제목: 세로축 맨 위 글자와 겹치지 않게 위쪽에 따로 (GDI로 그려 굵은 글씨 자간이 벌어지지 않게)
-            using (var bold = new Font(Font, FontStyle.Bold))
-                TextRenderer.DrawText(g, Caption, bold, new Point(PadL - S(4), S(2)), Theme.Text, TextFormatFlags.NoPrefix);
+            if (boldFont == null || boldBase != Font)
+            {
+                if (boldFont != null) boldFont.Dispose();
+                boldBase = Font;
+                boldFont = new Font(Font, FontStyle.Bold);
+            }
+            TextRenderer.DrawText(g, Caption, boldFont, new Point(PadL - S(4), S(2)), Theme.Text, TextFormatFlags.NoPrefix);
 
             // 첫 기록 전 칸: 기록이 없던 날인지 기록을 시작하기 전인지 구분되게 흐린 바탕과 "기록 전"
             float dimWidth = 0;

@@ -253,13 +253,18 @@ namespace UsageTracker.Ui
         sealed class TimeoutWebClient : WebClient
         {
             readonly int timeoutMs;
-            public TimeoutWebClient(int timeoutMs) { this.timeoutMs = timeoutMs; }
+            readonly string userAgent;
+            public TimeoutWebClient(int timeoutMs, string userAgent) { this.timeoutMs = timeoutMs; this.userAgent = userAgent; }
             protected override WebRequest GetWebRequest(Uri address)
             {
                 var req = base.GetWebRequest(address);
                 req.Timeout = timeoutMs;
                 var http = req as HttpWebRequest;
-                if (http != null) http.ReadWriteTimeout = timeoutMs;
+                if (http != null)
+                {
+                    http.ReadWriteTimeout = timeoutMs;
+                    http.UserAgent = userAgent;
+                }
                 return req;
             }
         }
@@ -281,17 +286,13 @@ namespace UsageTracker.Ui
             try
             {
                 string zip = Path.Combine(work, "update.zip");
-                using (var wc = new TimeoutWebClient(30000))
+                using (var wc = new TimeoutWebClient(30000, UserAgent))
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
                     // 해시 파일과 서명을 먼저 받아 확인한다 (서명이 틀리면 zip은 받지도 않는다)
-                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
                     byte[] shaFile = wc.DownloadData(rel.ShaUrl);
-                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
                     string sig = Encoding.ASCII.GetString(wc.DownloadData(rel.SigUrl));
                     string expectedHash = CheckSignedHash(shaFile, sig, rel.ZipName);
-                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
                     wc.DownloadFile(rel.ZipUrl, zip);
                     if (!string.Equals(expectedHash, Sha256(zip), StringComparison.OrdinalIgnoreCase))
                         throw new Exception("받은 파일의 확인 값(SHA-256)이 맞지 않습니다.");

@@ -5,6 +5,16 @@
 
 ## [미출시]
 
+### 개선
+- 통계 창 성능 개선:
+  - 일 보기 타임라인 기본 보기 범위(`homeStart`·`homeEnd`)를 `SetData`에서 1회 캐시해 마우스 이동·스크롤바 계산 시 전체 구간 재스캔 제거, 페인트 중 `SolidBrush`·`ImageAttributes` 재사용 및 막대 그래프 굵은 글꼴 캐시
+  - 상세 패널 전체·최근 2주·마지막 사용 집계를 `UsageReader.AppStats` 1회 읽기와 새로 고침 내 캐시로 통합
+  - 숨긴 앱 존재 시 `UsageReader.Summarize` 2회 중복 실행 제거, 비일(주·월·년) 보기의 `ActiveSegments` 복사·정렬 생략(`FirstActive`·`LastActive` 추적), 창 `Load` 시 필터·탭 초기화 연쇄 새로 고침 차단, 목록 셀 아이콘 O(1) 조회
+- 기록기 성능·정리:
+  - 실행기(node·python·java 등) PID별 명령줄 파싱 결과를 프로세스 생성 시각 기준으로 캐시하고 1분 주기 스냅숏으로 종료 PID 정리
+  - `RealEnv.VisibleApps`의 중복 `IsWindowVisible`·`WindowPid` 호출과 보호 프로세스별 중복 `CreateToolhelp32Snapshot` 호출을 단일 스냅숏 공유로 통합
+  - `Audio.Describe`·`ActivePids` WASAPI 세션 열거 통합 및 COM 해제 보강, 미사용 `SortArrow.Set`·1인자 `Tracker.Resolve`·`Updater` 중복 `UserAgent` 헤더·대체 완료된 `tools/monitor*.ps1` 정리, 자체 시험 T55 추가 (55개 시험·290개 확인)
+
 ## [0.9.15] - 2026-12-01
 
 통계 창만 바뀜, 기록 프로그램 동작은 0.9.14와 같음

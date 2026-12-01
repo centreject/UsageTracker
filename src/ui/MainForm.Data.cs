@@ -91,7 +91,9 @@ namespace UsageTracker.Ui
 
         /// <summary>숨긴 앱을 모은 한 줄의 키.</summary>
         const string HiddenKey = "::hidden";
-        UsageSummary sumKeys;                         // 숨긴 앱을 모으기 전 (앱·묶음 단위)
+        sealed class AppStatCache { public double All, Recent; public DateTime? Last; }
+        readonly Dictionary<string, AppStatCache> appStatCache = new Dictionary<string, AppStatCache>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, double> hiddenActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         List<string> hiddenInPeriod = new List<string>();
         int appCount;
 
@@ -189,6 +191,7 @@ namespace UsageTracker.Ui
             // 지금이 들어 있는 기간을 볼 때만 기록 모드에 저장을 요청한다 (방금 쓴 시간까지 보이게).
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
+            appStatCache.Clear();
             catalog = new AppCatalog(dataDir);
             if (NeedsColorRebuild()) colorIndex = null;
             firstMonth = UsageReader.FirstMonth(dataDir);
@@ -198,18 +201,28 @@ namespace UsageTracker.Ui
             bool readFailed = false;
             try { segs = UsageReader.Read(dataDir, from, to, now, recorderAlive); }
             catch (Exception ex) { segs = new List<RawSeg>(); readFailed = true; status.Text = "기록을 읽지 못했습니다: " + ex.Message; }
-            // 숨긴 항목은 "숨긴 앱" 한 줄로 모은다 ("숨긴 항목 보기"를 켜면 하나씩 흐리게).
-            // 전체 합계·비율·그래프에는 숨긴 항목도 포함한다.
-            sumKeys = UsageReader.Summarize(segs, catalog.KeyOf, from, to);
-            hiddenInPeriod = sumKeys.Active.Keys.Concat(sumKeys.Running.Keys)
-                .Where(k => catalog.IsHidden(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            sum = (showHidden || hiddenInPeriod.Count == 0) ? sumKeys : UsageReader.Summarize(segs, ViewKey, from, to);
+            // 한 번의 순회로 원시 앱 활성 시간과 숨긴 항목 목록·활성을 모으고, Summarize는 1회만 호출한다.
             rawActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            hiddenActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var hiddenSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var s in segs)
             {
-                if (s.Kind != 'A') continue;
-                double v; rawActive.TryGetValue(s.AppId, out v); rawActive[s.AppId] = v + s.Seconds;
+                if (s.Kind != 'A' && s.Kind != 'R') continue;
+                string k = catalog.KeyOf(s.AppId);
+                bool isHidden = catalog.IsHidden(k);
+                if (isHidden) hiddenSet.Add(k);
+                if (s.Kind == 'A')
+                {
+                    double v; rawActive.TryGetValue(s.AppId, out v); rawActive[s.AppId] = v + s.Seconds;
+                    if (isHidden) { hiddenActive.TryGetValue(k, out v); hiddenActive[k] = v + s.Seconds; }
+                }
             }
+            hiddenInPeriod = hiddenSet.ToList();
+            bool isDay = period == Period.Day;
+            // 숨긴 항목은 "숨긴 앱" 한 줄로 모은다 ("숨긴 항목 보기"를 켜면 하나씩 흐리게).
+            // 전체 합계·비율·그래프에는 숨긴 항목도 포함한다.
+            Func<string, string> sumKey = (showHidden || hiddenInPeriod.Count == 0) ? (Func<string, string>)catalog.KeyOf : ViewKey;
+            sum = UsageReader.Summarize(segs, sumKey, from, to, isDay);
 
             var keys = new HashSet<string>(sum.Active.Keys, StringComparer.OrdinalIgnoreCase);
             keys.UnionWith(sum.Running.Keys);
@@ -228,7 +241,6 @@ namespace UsageTracker.Ui
 
             Populate(SelectedKeys());
 
-            bool isDay = period == Period.Day;
             timeline.Visible = isDay;
             hourly.BarsClickable = isDay;   // 일 보기: 시간대 막대를 누르면 위 타임라인을 그 1시간으로 확대
             // 일 보기는 위 타임라인이 이미 자세하므로 시간대 그래프를 낮게 (목록 자리를 넓게)

@@ -33,7 +33,7 @@ namespace UsageTracker
                 var mem = new PROCESS_MEMORY_COUNTERS_EX { cb = (uint)Marshal.SizeOf(typeof(PROCESS_MEMORY_COUNTERS_EX)) };
                 GetProcessMemoryInfo(me, ref mem, mem.cb);
                 long create, exit, kernel, user;
-                GetProcessTimes(me, out create, out exit, out kernel, out user);
+                Native.GetProcessTimes(me, out create, out exit, out kernel, out user);
                 IO_COUNTERS io;
                 GetProcessIoCounters(me, out io);
                 uint handles;
@@ -69,7 +69,6 @@ namespace UsageTracker
         }
 
         [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr h, ref PROCESS_MEMORY_COUNTERS_EX c, uint size);
-        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long create, out long exit, out long kernel, out long user);
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IO_COUNTERS io);
         [DllImport("kernel32.dll")] static extern bool GetProcessHandleCount(IntPtr h, out uint count);
     }

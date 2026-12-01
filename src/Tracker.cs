@@ -107,12 +107,6 @@ namespace UsageTracker
             RefreshRunning();
         }
 
-        string Resolve(IntPtr hwnd)
-        {
-            bool ex;
-            return Resolve(hwnd, out ex);
-        }
-
         string Resolve(IntPtr hwnd, out bool isExcluded)
         {
             string id = env.AppOf(hwnd);

@@ -26,7 +26,8 @@ namespace UsageTracker
         public readonly Dictionary<string, Dictionary<DateTime, double>> DailyActive = new Dictionary<string, Dictionary<DateTime, double>>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<DateTime, double> DailyAll = new Dictionary<DateTime, double>();
         public double PcOn, PcUsed;
-        public readonly List<RawSeg> ActiveSegments = new List<RawSeg>();   // 타임라인용 (키로 바꾼 AppId)
+        public DateTime FirstActive = DateTime.MaxValue, LastActive = DateTime.MinValue;
+        public readonly List<RawSeg> ActiveSegments = new List<RawSeg>();   // 타임라인용 (키로 바꾼 AppId, 일 보기에서만 채움)
     }
 
     /// <summary>sessions-YYYY-MM.tsv를 읽어 기간별로 집계한다. 화면 모드에서만 쓴다.</summary>
@@ -35,9 +36,9 @@ namespace UsageTracker
         /// <summary>
         /// [from, to) 구간과 겹치는 구간을 읽어 잘라 돌려준다.
         /// 아직 닫히지 않은 구간(O)은 기록 모드가 실행 중이면 지금까지, 아니면 마지막 저장 시점까지로 본다.
-        /// keep을 주면 그 앱 ID의 구간만 돌려준다 (긴 기간을 앱 하나만 볼 때 목록을 작게).
+        /// keep을 주면 그 앱 ID의 구간만, kindFilter를 주면 그 종류(A·R 등)만 돌려준다.
         /// </summary>
-        public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null)
+        public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null, char kindFilter = '\0')
         {
             var result = new List<RawSeg>();
             var open = new Dictionary<string, RawSeg>(StringComparer.Ordinal);
@@ -59,6 +60,7 @@ namespace UsageTracker
                 if (pf.LastFlush > lastFlush) lastFlush = pf.LastFlush;
                 foreach (var r in pf.Records)
                 {
+                    if (kindFilter != '\0' && r.Kind != kindFilter) continue;
                     if (keep != null && !keep(r.App)) continue;
                     if (r.Open)
                     {
@@ -159,8 +161,9 @@ namespace UsageTracker
         /// <summary>
         /// 구간을 키(앱 또는 묶음)별로 집계한다.
         /// 실행 시간과 PC 시간은 겹치는 구간을 합집합으로 계산한다 (묶음 안의 두 exe가 동시에 실행돼도 두 번 세지 않음).
+        /// collectTimeline이 false면(주·월·년 보기) ActiveSegments 복사·정렬을 건너뛴다.
         /// </summary>
-        public static UsageSummary Summarize(List<RawSeg> segs, Func<string, string> keyOf, DateTime from, DateTime to)
+        public static UsageSummary Summarize(List<RawSeg> segs, Func<string, string> keyOf, DateTime from, DateTime to, bool collectTimeline = true)
         {
             var sum = new UsageSummary { From = from, To = to };
             var runningByKey = new Dictionary<string, List<RawSeg>>(StringComparer.OrdinalIgnoreCase);
@@ -175,6 +178,8 @@ namespace UsageTracker
                     {
                         string key = keyOf(s.AppId);
                         double v; sum.Active.TryGetValue(key, out v); sum.Active[key] = v + s.Seconds;
+                        if (s.Start < sum.FirstActive) sum.FirstActive = s.Start;
+                        if (s.End > sum.LastActive) sum.LastActive = s.End;
                         double[] h;
                         if (!sum.HourlyActive.TryGetValue(key, out h)) { h = new double[24]; sum.HourlyActive[key] = h; }
                         AddHourly(h, sum.HourlyAll, s.Start, s.End);
@@ -182,7 +187,7 @@ namespace UsageTracker
                         if (!sum.DailyActive.TryGetValue(key, out dd)) { dd = new Dictionary<DateTime, double>(); sum.DailyActive[key] = dd; }
                         double dv; dd.TryGetValue(s.Start.Date, out dv); dd[s.Start.Date] = dv + s.Seconds;   // 구간은 자정에서 이미 나뉘어 있다
                         sum.DailyAll.TryGetValue(s.Start.Date, out dv); sum.DailyAll[s.Start.Date] = dv + s.Seconds;
-                        sum.ActiveSegments.Add(new RawSeg { Kind = 'A', AppId = key, Start = s.Start, End = s.End });
+                        if (collectTimeline) sum.ActiveSegments.Add(new RawSeg { Kind = 'A', AppId = key, Start = s.Start, End = s.End });
                         break;
                     }
                     case 'R':
@@ -200,7 +205,7 @@ namespace UsageTracker
             foreach (var kv in runningByKey) sum.Running[kv.Key] = UnionSeconds(kv.Value);
             sum.PcOn = UnionSeconds(pcOn);
             sum.PcUsed = UnionSeconds(pcUsed);
-            sum.ActiveSegments.Sort((a, b) => a.Start.CompareTo(b.Start));
+            if (collectTimeline) sum.ActiveSegments.Sort((a, b) => a.Start.CompareTo(b.Start));
             return sum;
         }
 
@@ -288,14 +293,41 @@ namespace UsageTracker
 
         /// <summary>
         /// 앱(묶음이면 여러 ID)의 [from, to) 활성(kind='A') 또는 실행(kind='R') 시간(초). 겹치는 구간은 한 번만 센다.
-        /// 통계 창 상세 패널의 "전체"·"최근 2주"용.
         /// </summary>
         public static double AppSeconds(string dir, ICollection<string> ids, char kind, DateTime from, DateTime to, DateTime now, bool recorderAlive)
         {
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
-            var segs = Read(dir, from, to, now, recorderAlive, set.Contains);
-            segs.RemoveAll(s => s.Kind != kind);
+            var segs = Read(dir, from, to, now, recorderAlive, set.Contains, kind);
             return UnionSeconds(segs);
+        }
+
+        /// <summary>
+        /// 상세 패널의 "전체"·"최근 2주"·"마지막 사용"을 한 번의 읽기로 함께 계산한다.
+        /// </summary>
+        public static void AppStats(string dir, ICollection<string> ids, char kind, DateTime? firstMonth, DateTime recentFrom, DateTime tomorrow, DateTime now, bool recorderAlive,
+            out double allSeconds, out double recentSeconds, out DateTime? lastUsed)
+        {
+            allSeconds = 0; recentSeconds = 0; lastUsed = null;
+            if (firstMonth == null || ids == null || ids.Count == 0) return;
+            var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            var segs = Read(dir, firstMonth.Value, tomorrow, now, recorderAlive, set.Contains, kind);
+            allSeconds = UnionSeconds(segs);
+            if (segs.Count > 0)
+            {
+                DateTime maxEnd = DateTime.MinValue;
+                var recent = new List<RawSeg>();
+                foreach (var s in segs)
+                {
+                    if (s.End > maxEnd) maxEnd = s.End;
+                    if (s.End <= recentFrom || s.Start >= tomorrow) continue;
+                    DateTime rs = s.Start < recentFrom ? recentFrom : s.Start;
+                    DateTime re = s.End > tomorrow ? tomorrow : s.End;
+                    if (re > rs) recent.Add(new RawSeg { Kind = s.Kind, AppId = s.AppId, Start = rs, End = re });
+                }
+                if (maxEnd > DateTime.MinValue) lastUsed = maxEnd;
+                recentSeconds = UnionSeconds(recent);
+            }
+            if (lastUsed == null) lastUsed = LastUsed(dir, ids, now, kind, recorderAlive);
         }
 
         /// <summary>

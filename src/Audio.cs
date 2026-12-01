@@ -18,48 +18,31 @@ namespace UsageTracker
         public static List<string> Describe()
         {
             var lines = new List<string>();
-            object enumObj = null; IMMDeviceCollection devices = null;
-            try
-            {
-                enumObj = Activator.CreateInstance(Type.GetTypeFromCLSID(MMDeviceEnumeratorClsid));
-                ((IMMDeviceEnumerator)enumObj).EnumAudioEndpoints(0, 1, out devices);
-                uint count; devices.GetCount(out count);
-                var iid = typeof(IAudioSessionManager2).GUID;
-                for (uint i = 0; i < count; i++)
-                {
-                    IMMDevice dev; object mgrObj; IAudioSessionEnumerator sessions;
-                    devices.Item(i, out dev);
-                    dev.Activate(ref iid, 1, IntPtr.Zero, out mgrObj);
-                    ((IAudioSessionManager2)mgrObj).GetSessionEnumerator(out sessions);
-                    int n; sessions.GetCount(out n);
-                    for (int s = 0; s < n; s++)
-                    {
-                        object ctlObj; sessions.GetSession(s, out ctlObj);
-                        var ctl = (IAudioSessionControl2)ctlObj;
-                        int state; ctl.GetState(out state);
-                        uint pid; ctl.GetProcessId(out pid);
-                        float peak = -1; var meter = ctlObj as IAudioMeterInformation;
-                        if (meter != null) meter.GetPeakValue(out peak);
-                        lines.Add("device " + i + " pid " + pid + " state " + state + " peak " + peak.ToString("0.0000"));
-                        Release(ctlObj);
-                    }
-                    Release(sessions); Release(mgrObj); Release(dev);
-                }
-            }
-            catch (Exception ex) { lines.Add("error: " + ex.Message); }
-            finally { Release(devices); Release(enumObj); }
+            ForEachSession(false,
+                (dev, pid, state, peak) => lines.Add("device " + dev + " pid " + pid + " state " + state + " peak " + peak.ToString("0.0000")),
+                ex => lines.Add("error: " + ex.Message));
             return lines;
         }
 
         public static HashSet<uint> ActivePids()
         {
             var result = new HashSet<uint>();
+            ForEachSession(true, (dev, pid, state, peak) =>
+            {
+                if (peak >= 0 && peak < SilenceLevel) return;
+                if (pid != 0) result.Add(pid);
+            }, ex => ErrorLog.Write("audio", ex));
+            return result;
+        }
+
+        static void ForEachSession(bool activeOnly, Action<uint, uint, int, float> onSession, Action<Exception> onError)
+        {
             object enumObj = null; IMMDeviceCollection devices = null;
             try
             {
                 enumObj = Activator.CreateInstance(Type.GetTypeFromCLSID(MMDeviceEnumeratorClsid));
                 ((IMMDeviceEnumerator)enumObj).EnumAudioEndpoints(0 /*eRender*/, 1 /*DEVICE_STATE_ACTIVE*/, out devices);
-                if (devices == null) return result;
+                if (devices == null) return;
                 uint count; devices.GetCount(out count);
                 var iid = typeof(IAudioSessionManager2).GUID;
                 for (uint i = 0; i < count; i++)
@@ -83,12 +66,13 @@ namespace UsageTracker
                                 var ctl = ctlObj as IAudioSessionControl2;
                                 if (ctl == null) continue;
                                 int state; ctl.GetState(out state);
-                                if (state != 1 /*AudioSessionStateActive*/) continue;
+                                if (activeOnly && state != 1 /*AudioSessionStateActive*/) continue;
+                                float peak = -1;
                                 var meter = ctlObj as IAudioMeterInformation;
-                                float peak;
-                                if (meter != null && meter.GetPeakValue(out peak) == 0 && peak < SilenceLevel) continue;
+                                float p;
+                                if (meter != null && meter.GetPeakValue(out p) == 0) peak = p;
                                 uint pid; ctl.GetProcessId(out pid);
-                                if (pid != 0) result.Add(pid);
+                                onSession(i, pid, state, peak);
                             }
                             finally { Release(ctlObj); }
                         }
@@ -96,9 +80,8 @@ namespace UsageTracker
                     finally { Release(sessions); Release(mgrObj); Release(dev); }
                 }
             }
-            catch (Exception ex) { ErrorLog.Write("audio", ex); }
+            catch (Exception ex) { onError(ex); }
             finally { Release(devices); Release(enumObj); }
-            return result;
         }
 
         static void Release(object o)
