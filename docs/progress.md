@@ -14,7 +14,7 @@
 
 ## 현재 상태 (2026-12-01 오후, v0.9.19 릴리스 후 — 컨텍스트 압축 전 정리)
 
-- 최신 릴리스 **v0.9.19** (2026-12-01, 사전 릴리스, CI 통과, 서명 확인함): PR #7(Antigravity, v0.9.18 전체 점검) 병합 — 지난달 미복구 O 구간을 그 파일 LastFlush로 자름, 절전 누락 뒤 WM_TIMECHANGE 선도착 공백 절단, UWP 내부 PID 반영, Charts.cs·UiSupport.cs를 TimelineViewState·TimelineControl·HourlyChart·Theme·IconCache·UiUtil·ListViewSupport·MainViewModel로 분리, build.ps1 -NoTests(NO_SELFTEST), 같은 앱 새로 고침 때 상세 패널 스크롤 유지. 검증: 자체 시험 56개·309개, 정지 화면 5종(시험 데이터 월 다크·라이트·일·년 + 실제 기록 사본 일)이 0.9.18과 픽셀 동일, 가속 시험(12분) 핸들 -0.5·메모리 -0.23MB, 사용자가 시험 창에서 조작 확인(변화 없음). 원격 브랜치 refactor/v0918-full-audit는 삭제 권한이 막혀 남아 있음
+- 최신 릴리스 **v0.9.19** (2026-12-01, 사전 릴리스, CI 통과, 서명 확인함): PR #7(Antigravity, v0.9.18 전체 점검) 병합 — 지난달 미복구 O 구간을 그 파일 LastFlush로 자름, 절전 누락 뒤 WM_TIMECHANGE 선도착 공백 절단, UWP 내부 PID 반영, Charts.cs·UiSupport.cs를 TimelineViewState·TimelineControl·HourlyChart·Theme·IconCache·UiUtil·ListViewSupport·MainViewModel로 분리, build.ps1 -NoTests(NO_SELFTEST), 같은 앱 새로 고침 때 상세 패널 스크롤 유지. 검증: 자체 시험 56개·309개, 정지 화면 5종(시험 데이터 월 다크·라이트·일·년 + 실제 기록 사본 일)이 0.9.18과 픽셀 동일, 가속 시험(12분) 핸들 -0.5·메모리 -0.23MB, 사용자가 시험 창에서 조작 확인(변화 없음). 원격 브랜치 refactor/v0918-full-audit 삭제함
 - v0.9.18 (2026-12-01): 통계 창만 — 타임라인에서 이미 선택된 앱 구간을 다시 누르면 선택 해제(SegmentClicked 처리에서 선택이 그 앱 하나면 목록 선택을 지움). 사용자가 시험 창에서 확인
 - v0.9.17 (2026-12-01): 통계 창만 — 일 보기 검색·체크 상자 줄 오른쪽 끝 "되돌리기" 단추(TimelineControl.Undo, CanUndo·UndoChanged로 켜고 끔, 주·월·년 숨김). 둘째 줄을 별도 TableLayoutPanel로 묶어 첫 줄 오늘·설정이 밀리지 않게, 단추는 AutoSize(켜진 상태 기본 그리기 여백 때문에 고정 폭이면 "되돌리"로 잘림). 사용자가 시험 창에서 확인
 - v0.9.16 (2026-12-01): PR #6(v0.9.15 성능·비효율 개선·죽은 코드 정리: 타임라인 기본 범위 캐시, AppStats 1회 읽기·캐시, Summarize 중복 제거, 비일 보기 타임라인 데이터 생략, 실행기 명령줄 PID+생성 시각 캐시, 프로세스 스냅숏 1회 공유, Audio 세션 열거 통합, 구 monitor 스크립트 삭제) 병합. 가속 시험(12분) 통과: 핸들 -1.5, 메모리 -0.06MB (첫 시도는 PC가 시험 중 70분 절전해 표본 부족으로 중단, 재시험 통과). 화면 비교: 년 화면 아이콘 픽셀 차이만. 자체 시험 55개·290개
@@ -66,7 +66,7 @@
 3. 사용자 손이 필요한 남은 수동 테스트 (장비 필요, 급하지 않음): M8(원격 데스크톱), U8·N5(배율 다른 모니터), N2(실제 보조 모니터 시청), N3(물리 게임패드). M4·M6·M7·L5·L8·U1·I4·N4·N6은 통과
 4. 남은 UI 후보 (사용자가 원하면): ④ 년 화면 달력 히트맵 (스팀 Replay 조사에서 나온 것)
 5. ~~지난 일~~: 0.9.0~0.9.19 릴리스, PR #2~#7 병합, 리팩토링, 가속 시험 도구, 문구 합니다체 통일 모두 완료
-6. 원격 브랜치 `refactor/v0918-full-audit`(병합 끝) 삭제: 이번 요청에 삭제가 없어 권한이 막힘. 사용자가 "지우기"라고 하면 지움
+6. ~~원격 브랜치 `refactor/v0918-full-audit` 삭제~~ (12-01 완료)
 
 작업 방식 메모 (2026-12-01): 다른 도구(Antigravity)가 같은 폴더에서 브랜치를 바꾸거나 파일을 고칠 수 있다 → 내 변경은 git worktree(스크래치패드)에서 빌드·커밋하고, PR은 review/prN 로컬 브랜치 worktree에서 main을 합쳐 시험한 뒤 PR 브랜치에 push해 병합. 브랜치를 지우기 전 그 브랜치를 base로 한 PR을 확인. 마우스 조작 확인은 시험 창을 띄워 사용자에게 부탁(메시지로 끌기를 흉내 낼 수 없음). 가속 시험 중 PC가 절전하면 표본 부족으로 실패하니 재시험
 
