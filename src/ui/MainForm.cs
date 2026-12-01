@@ -41,6 +41,8 @@ namespace UsageTracker.Ui
         bool showRunning;
         int runningColWidth;
         readonly Button settingsBtn = new Button();
+        readonly Button undoBtn = new Themer.FlatButton();   // 타임라인 확대 되돌리기 (일 보기, Z와 같음)
+        readonly ToolTip undoTip = new ToolTip();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         ToolStripMenuItem miRename, miHide, miFavorite, miMerge, miUnmerge, miExclude, miDelete;
         AppCatalog catalog;

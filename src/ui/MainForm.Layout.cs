@@ -77,9 +77,31 @@ namespace UsageTracker.Ui
             filterBar.Controls.Add(searchBox);
             filterBar.Controls.SetChildIndex(searchBox, 0);   // 검색칸을 맨 앞에
             top.Controls.Add(tabBar, 0, 0);
-            // 둘째 줄: 검색·필터 (첫 줄에 두면 좁은 창에서 기간 이동 버튼이 밀려난다)
-            top.Controls.Add(filterBar, 0, 1);
-            top.SetColumnSpan(filterBar, 2);
+            // 둘째 줄: 검색·필터 (첫 줄에 두면 좁은 창에서 기간 이동 버튼이 밀려난다), 오른쪽 끝에 타임라인 "되돌리기".
+            // 따로 칸으로 묶어 두 열에 걸친다: 위쪽 표의 왼쪽 열에 넣으면 그 열이 넓어져 첫 줄의 오늘·설정 단추가 밀려난다
+            var row2 = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            row2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row2.Controls.Add(filterBar, 0, 0);
+            undoBtn.Text = "되돌리기";
+            // 폭은 글자에 맞춘다: 켜진 상태는 기본 단추 그리기라 안쪽 여백이 커서, 고정 폭이면 "되돌리"로 잘렸다
+            undoBtn.AutoSize = true;
+            undoBtn.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            undoBtn.Padding = new Padding(ScalePx(6), 0, ScalePx(6), 0);
+            undoBtn.MinimumSize = new Size(0, ScalePx(28));
+            undoBtn.Anchor = AnchorStyles.Right;
+            undoBtn.Margin = new Padding(8, 6, 0, 0);
+            undoBtn.FlatStyle = FlatStyle.Flat;
+            undoBtn.FlatAppearance.BorderColor = theme.Border;
+            undoBtn.Cursor = Cursors.Hand;
+            undoBtn.Enabled = false;
+            undoBtn.Visible = false;   // 일 보기에서만 (RefreshData)
+            undoBtn.Click += (s, e) => { timeline.Undo(); timeline.Focus(); };
+            undoTip.SetToolTip(undoBtn, "타임라인 확대를 한 단계 되돌립니다 (Z)");
+            timeline.UndoChanged += () => undoBtn.Enabled = timeline.CanUndo;
+            row2.Controls.Add(undoBtn, 1, 0);
+            top.Controls.Add(row2, 0, 1);
+            top.SetColumnSpan(row2, 2);
 
             var nav = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
             settingsBtn.Text = "설정";
@@ -200,7 +222,7 @@ namespace UsageTracker.Ui
                 "실행 시간: 앱 창이 열려 있거나 소리를 내던 시간입니다. 자리 비움 중에도 셉니다.\n'–'는 실행 시간을 세지 않는 항목입니다 (Windows 탐색기·바탕화면은 늘 켜져 있어 활성 시간만 셉니다).",
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
             });
-            FormClosed += (s, e) => headerTips.Dispose();
+            FormClosed += (s, e) => { headerTips.Dispose(); undoTip.Dispose(); };
             list.SelectedIndexChanged += (s, e) => OnSelection();
             list.Resize += (s, e) => { FitNameColumn(); FitNameColumnLater(); };
             list.ClientSizeChanged += (s, e) => FitNameColumnLater();   // 세로 스크롤바가 생기거나 없어질 때 (창 크기는 그대로)

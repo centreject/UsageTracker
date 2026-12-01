@@ -242,6 +242,8 @@ namespace UsageTracker.Ui
             Populate(SelectedKeys());
 
             timeline.Visible = isDay;
+            undoBtn.Visible = isDay;
+            undoBtn.Enabled = timeline.CanUndo;
             hourly.BarsClickable = isDay;   // 일 보기: 시간대 막대를 누르면 위 타임라인을 그 1시간으로 확대
             // 일 보기는 위 타임라인이 이미 자세하므로 시간대 그래프를 낮게 (목록 자리를 넓게)
             if (rootLayout != null && rootLayout.RowStyles.Count > 3) rootLayout.RowStyles[3].Height = ScalePx(isDay ? 130 : 200);

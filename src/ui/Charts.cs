@@ -105,10 +105,15 @@ namespace UsageTracker.Ui
             topLegend = new List<KeyValuePair<string, double>>(totals);
             topLegend.Sort((a, b) => b.Value.CompareTo(a.Value));
             ComputeHomeRange(out homeStart, out homeEnd);
-            if (!sameDay) undo.Clear();
+            if (!sameDay && undo.Count > 0) { undo.Clear(); OnUndoChanged(); }
             if (!sameDay || !userZoomed) FitToData();
             Invalidate();
         }
+
+        /// <summary>되돌릴 확대가 있는지 (위쪽 "되돌리기" 단추를 켜고 끈다).</summary>
+        public bool CanUndo { get { return undo.Count > 0; } }
+        public event Action UndoChanged;
+        void OnUndoChanged() { if (UndoChanged != null) UndoChanged(); }
 
         /// <summary>기본 보기 범위와 지금 보기를 합친 스크롤바 전체 범위.</summary>
         void ScrollRange(out DateTime from, out DateTime to)
@@ -128,6 +133,7 @@ namespace UsageTracker.Ui
         {
             undo.Add(new KeyValuePair<DateTime, DateTime>(viewStart, viewEnd));
             if (undo.Count > 20) undo.RemoveAt(0);
+            OnUndoChanged();
         }
 
         /// <summary>한 단계 되돌리기 (Z). 되돌릴 것이 없으면 false.</summary>
@@ -138,6 +144,7 @@ namespace UsageTracker.Ui
             undo.RemoveAt(undo.Count - 1);
             SetView(r.Key, r.Value);
             if (r.Key == homeStart && r.Value == homeEnd) userZoomed = false;   // 기본 보기로 돌아왔으면 자동 갱신도 기본으로
+            OnUndoChanged();
             return true;
         }
 
