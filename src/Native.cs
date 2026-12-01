@@ -34,6 +34,26 @@ namespace UsageTracker
         public const int PBT_APMSUSPEND = 0x4;
         public const int PBT_APMRESUMESUSPEND = 0x7;
         public const int PBT_APMRESUMEAUTOMATIC = 0x12;
+        public const int PBT_POWERSETTINGCHANGE = 0x8013;
+        /// <summary>GUID_CONSOLE_DISPLAY_STATE: 콘솔 화면 상태 (0 꺼짐, 1 켜짐, 2 어둡게).</summary>
+        public static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+
+        [DllImport("user32.dll")] public static extern IntPtr RegisterPowerSettingNotification(IntPtr recipient, ref Guid setting, int flags);
+        [DllImport("user32.dll")] public static extern bool UnregisterPowerSettingNotification(IntPtr handle);
+
+        /// <summary>PBT_POWERSETTINGCHANGE의 lParam(POWERBROADCAST_SETTING)에서 설정 GUID와 첫 4바이트 값을 읽는다.</summary>
+        public static bool ReadPowerSetting(IntPtr lParam, out Guid setting, out int value)
+        {
+            setting = Guid.Empty; value = 0;
+            if (lParam == IntPtr.Zero) return false;
+            var g = new byte[16];
+            Marshal.Copy(lParam, g, 0, 16);
+            setting = new Guid(g);
+            int len = Marshal.ReadInt32(lParam, 16);
+            if (len < 4) return false;
+            value = Marshal.ReadInt32(lParam, 20);
+            return true;
+        }
 
         // 이벤트 훅
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;

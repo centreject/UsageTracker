@@ -6,7 +6,7 @@ namespace UsageTracker
 {
     /// <summary>
     /// 오류만 기록한다. 평소에는 아무것도 쓰지 않는다.
-    /// 파일이 1MB를 넘으면 지우고 새로 시작한다.
+    /// 파일이 1MB를 넘으면 error.log.old로 돌리고 새로 시작한다.
     /// </summary>
     static class ErrorLog
     {
@@ -29,7 +29,13 @@ namespace UsageTracker
             {
                 if (path == null) return;
                 var fi = new FileInfo(path);
-                if (fi.Exists && fi.Length > MaxBytes) fi.Delete();
+                if (fi.Exists && fi.Length > MaxBytes)
+                {
+                    // 지우지 않고 error.log.old로 한 번 돌려 둔다 (직전 기록을 남김)
+                    string old = path + ".old";
+                    if (File.Exists(old)) File.Delete(old);
+                    File.Move(path, old);
+                }
                 File.AppendAllText(path,
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + context + "] " + ex + Environment.NewLine,
                     new UTF8Encoding(false));

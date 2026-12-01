@@ -114,6 +114,9 @@ namespace UsageTracker
                     winEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
 
                 Safe("start", tracker.Start);
+                // 화면 꺼짐(모던 스탠바이 포함): 등록하면 지금 상태를 한 번 알려 준다 (복구가 끝난 뒤에 받도록 시작 다음에 등록)
+                Guid displayState = Native.GUID_CONSOLE_DISPLAY_STATE;
+                IntPtr powerNotify = Native.RegisterPowerSettingNotification(hwnd, ref displayState, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
                 UpdateIdleTimer();
                 Safe("today", () => tracker.SeedTodayUsed(DateTime.Today, SessionWriter.TodayUsedSeconds(dataDir, DateTime.Now)));
                 if (manageAutoStart)
@@ -143,6 +146,7 @@ namespace UsageTracker
                 Health.Log("stop");
                 Native.UnhookWinEvent(hook);
                 Native.WTSUnRegisterSessionNotification(hwnd);
+                if (powerNotify != IntPtr.Zero) Native.UnregisterPowerSettingNotification(powerNotify);
                 tray.Remove();
             }
             return 0;
@@ -287,12 +291,18 @@ namespace UsageTracker
                         int pbt = wParam.ToInt32();
                         if (pbt == Native.PBT_APMSUSPEND) { if (tracker.SetSuspended(true)) Health.Log("suspend"); }
                         else if (pbt == Native.PBT_APMRESUMEAUTOMATIC || pbt == Native.PBT_APMRESUMESUSPEND) { if (tracker.SetSuspended(false)) Health.Log("resume"); }
+                        else if (pbt == Native.PBT_POWERSETTINGCHANGE)
+                        {
+                            Guid setting; int state;
+                            if (Native.ReadPowerSetting(lParam, out setting, out state) && setting == Native.GUID_CONSOLE_DISPLAY_STATE)
+                                tracker.SetDisplayOff(state == 0);   // 2(어둡게)는 켜짐으로 본다
+                        }
                         UpdateIdleTimer();
                         UpdateTip();
                         return (IntPtr)1;
 
                     case Native.WM_TIMECHANGE:
-                        tracker.OnTimeChanged();
+                        if (tracker.OnTimeChanged()) UpdateTip();
                         return IntPtr.Zero;
 
                     case Native.WM_QUERYENDSESSION:
@@ -340,7 +350,7 @@ namespace UsageTracker
                 UpdateTip();   // 오늘 사용 시간 (분 단위라 1분에 한 번이면 충분)
                 Safe("update", MaybeCheckUpdate);
                 CleanupOldExe();
-                Native.TrimMemory();
+                // 메모리 정리는 저장(기본 5분) 때만: 매분 비우면 다음 주기에 다시 페이지 폴트로 읽어 들이느라 CPU만 쓴다
             }
             else if (id == TimerIdleId)
             {
@@ -368,7 +378,8 @@ namespace UsageTracker
             }
             else if (id == TimerForegroundId)
             {
-                if (tracker.PollForeground()) UpdateIdleTimer();
+                tracker.PollForeground();
+                UpdateIdleTimer();   // 다시 확인 기한(10초)이 지나면 타이머를 끈다
             }
         }
 

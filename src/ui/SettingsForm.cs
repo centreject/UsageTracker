@@ -192,7 +192,12 @@ namespace UsageTracker.Ui
         {
             if (MessageBox.Show(this, "모든 사용 기록과 바꾼 이름·숨김·묶음을 지우시겠습니까?\n되돌릴 수 없습니다. 설정은 유지됩니다.",
                     "전체 기록 초기화", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            DataMaintenance.Request(dataDir, DataMaintenance.OpReset, null);
+            try { DataMaintenance.Request(dataDir, DataMaintenance.OpReset, null); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "기록을 지우지 못했습니다: " + ex.Message, "전체 기록 초기화", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             DataChanged = true;
             MessageBox.Show(this, "모든 기록을 지웠습니다. 지금부터 다시 기록합니다.", "전체 기록 초기화", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

@@ -162,7 +162,8 @@ namespace UsageTracker
                 "{\"tag_name\":\"v1.0.1-beta\",\"draft\":false,\"prerelease\":true,\"assets\":[]}," +
                 "{\"tag_name\":\"v1.0.0\",\"draft\":false,\"prerelease\":false,\"body\":\"첫 정식\",\"assets\":[" +
                     "{\"name\":\"UsageTracker-v1.0.0.zip\",\"browser_download_url\":\"https://x/z.zip\"}," +
-                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://x/z.zip.sha256\"}]}," +
+                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://x/z.zip.sha256\"}," +
+                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256.sig\",\"browser_download_url\":\"https://x/z.zip.sha256.sig\"}]}," +
                 "{\"tag_name\":\"v0.9.0\",\"draft\":false,\"prerelease\":true,\"assets\":[]}]";
             True("1.0 전: 초안은 빼고 가장 높은 버전(사전 릴리스 포함)", Ui.Updater.PickVersionForTest(json, "0.8.5") == "1.0.1");
             True("1.0부터: 정식 릴리스만, 업데이트 파일 확인", Ui.Updater.PickVersionForTest(json, "1.0.0") == "1.0.0+files");
@@ -193,8 +194,20 @@ namespace UsageTracker
                 "{\"tag_name\":\"v1.0.0-rc1\",\"draft\":false,\"prerelease\":true,\"assets\":[]}," +
                 "{\"tag_name\":\"v1.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
                     "{\"name\":\"UsageTracker-v1.0.0.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip\"}," +
-                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip.sha256\"}]}]";
+                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip.sha256\"}," +
+                    "{\"name\":\"UsageTracker-v1.0.0.zip.sha256.sig\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.0/a.zip.sha256.sig\"}]}]";
             True("동률 버전에서 정식 릴리스 우선", Ui.Updater.PickVersionForTest(tieJson, "0.9.4") == "1.0.0+files");
+
+            // 서명이 없는 릴리스는 자동 업데이트 대상 아님, 다른 zip의 해시와 짝짓지 않음
+            string noSig = "[{\"tag_name\":\"v1.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
+                "{\"name\":\"UsageTracker-v1.0.1.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip\"}," +
+                "{\"name\":\"UsageTracker-v1.0.1.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip.sha256\"}]}]";
+            True("서명 없으면 자동 업데이트 파일 없음", Ui.Updater.PickVersionForTest(noSig, "1.0.0") == "1.0.1");
+            string otherPair = "[{\"tag_name\":\"v1.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
+                "{\"name\":\"UsageTracker-v1.0.1.zip\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/a.zip\"}," +
+                "{\"name\":\"Other.zip.sha256\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/o.zip.sha256\"}," +
+                "{\"name\":\"Other.zip.sha256.sig\",\"browser_download_url\":\"https://github.com/centreject/UsageTracker/releases/download/v1.0.1/o.zip.sha256.sig\"}]}]";
+            True("다른 zip의 해시·서명과 짝짓지 않음", Ui.Updater.PickVersionForTest(otherPair, "1.0.0") == "1.0.1");
 
             // ProductVersion 접두사 오탐 방지 (0.9.1 vs 0.9.10)
             True("정확한 버전 일치", Ui.Updater.IsVersionMatch("0.9.1", new Version("0.9.1")));
@@ -270,6 +283,65 @@ namespace UsageTracker
             var fm = UsageReader.FirstMonth(d);
             True("첫 기록 조회(캐시 월 재사용)", UsageReader.FirstRecord(d, fm) == new DateTime(2026, 3, 5, 8, 30, 0)
                 && UsageReader.FirstRecord(d, fm) == UsageReader.FirstRecord(d));
+        }
+
+        static void T52_SignatureAndFiles()
+        {
+            // 1) 업데이트 해시 파일 서명 확인 (시험용 키로 서명)
+            string zipName = "UsageTracker-v1.0.0.zip";
+            string hash = new string('a', 64);
+            byte[] sha = Encoding.UTF8.GetBytes(hash + "  " + zipName + "\n");
+            string pub, sig;
+            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(2048))
+            {
+                rsa.PersistKeyInCsp = false;
+                pub = rsa.ToXmlString(false);
+                sig = Convert.ToBase64String(rsa.SignData(sha, System.Security.Cryptography.HashAlgorithmName.SHA256,
+                    System.Security.Cryptography.RSASignaturePadding.Pkcs1));
+            }
+            True("서명이 맞으면 해시 값", Throws(() => Ui.Updater.CheckSignedHash(sha, sig, zipName, pub)) == null
+                && Ui.Updater.CheckSignedHash(sha, sig, zipName, pub) == hash);
+            byte[] tampered = Encoding.UTF8.GetBytes(new string('b', 64) + "  " + zipName + "\n");
+            True("내용이 바뀌면 거부", Throws(() => Ui.Updater.CheckSignedHash(tampered, sig, zipName, pub)) != null);
+            True("다른 zip 이름이면 거부", Throws(() => Ui.Updater.CheckSignedHash(sha, sig, "Other.zip", pub)) != null);
+            True("내장 공개키로는 시험 키 서명 거부", !UpdateKey.Verify(sha, sig));
+            True("깨진 서명 텍스트 거부", !UpdateKey.Verify(sha, "not base64!"));
+
+            // 2) 설정 저장 때 모르는 키 보존
+            string d = NewDir();
+            File.WriteAllText(Path.Combine(d, "settings.ini"), "idleMinutes=7\r\nfutureKey=42\r\n");
+            var st = new Settings(d);
+            st.AutoStart = false;
+            st.Save();
+            var kv = IniFile.ReadDictionary(Path.Combine(d, "settings.ini"));
+            True("모르는 키 보존", kv.ContainsKey("futureKey") && kv["futureKey"] == "42");
+            True("아는 키 저장", kv["idleMinutes"] == "7" && kv["autoStart"] == "0");
+            True("임시 파일 남지 않음", Directory.GetFiles(d, "*.tmp").Length == 0);
+
+            // 3) 미래 달 파일이 있어도 이번 달 열린 구간 복구
+            var env = NewEnv(); string d2 = NewDir();
+            foreach (var m in new[] { "2099-01", "2099-02" })
+                File.WriteAllText(Path.Combine(d2, "sessions-" + m + ".tsv"), "V\t1\r\nF\t" + m + "-01 00:00:00\r\n");
+            var t = NewTracker(env, d2);
+            env.At(30); t.Flush();
+            env.At(100);                            // 비정상 종료 뒤 다시 시작
+            var t2 = NewTracker(env, d2);
+            env.At(110); t2.Shutdown();
+            Near("미래 파일을 건너뛰고 복구 (30초 + 10초)", 40, Get(Sum(d2, env.Base).Active, "a.exe"));
+
+            // 4) 오류 로그가 1MB를 넘으면 지우지 않고 .old로 돌림
+            string d3 = NewDir();
+            ErrorLog.Init(d3);
+            File.WriteAllText(ErrorLog.FilePath, new string('x', 1024 * 1024 + 10));
+            ErrorLog.Write("selftest", new Exception("rotate"));
+            True("이전 로그는 error.log.old로", File.Exists(ErrorLog.FilePath + ".old") && new FileInfo(ErrorLog.FilePath + ".old").Length > 1024 * 1024);
+            True("새 로그는 작게 다시 시작", new FileInfo(ErrorLog.FilePath).Length < 4096);
+        }
+
+        static Exception Throws(Action a)
+        {
+            try { a(); return null; }
+            catch (Exception ex) { return ex; }
         }
     }
 }

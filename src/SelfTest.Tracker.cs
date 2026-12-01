@@ -492,6 +492,75 @@ namespace UsageTracker
             Near("b.exe 31-60초 (빈 시간 1초)", 29, Get(s.Active, "b.exe"));
         }
 
+        static void T50_ForegroundPollWindow()
+        {
+            var env = NewEnv(); string dir = NewDir();
+            env.Windows[(IntPtr)2] = null;          // 앱으로 잡히지 않는 창 (바탕 화면 등)
+            env.Windows[(IntPtr)3] = "b.exe";
+            env.Windows[(IntPtr)4] = "c.exe";
+            var t = NewTracker(env, dir);
+            env.At(30); env.FgHwnd = (IntPtr)2; t.OnForeground((IntPtr)2);
+            True("앱 없음 → 잠깐 다시 확인", t.NeedsForegroundPoll);
+            env.T = 30 + Tracker.ForegroundPollWindowMs / 1000.0 + 1;
+            True("기한이 지나면 1초 확인을 멈춤", !t.NeedsForegroundPoll);
+
+            env.FgHwnd = (IntPtr)3;                 // 알림 없이 b.exe가 맨 앞으로
+            TicksTo(env, t, 60);
+            True("주기 작업이 바뀐 맨 앞 창을 잡음", t.StatusText() == "기록 중: b.exe");
+
+            env.At(90); env.FgHwnd = (IntPtr)4;
+            t.SetExcluded(new[] { "c.exe" });
+            t.OnForeground((IntPtr)4);
+            True("기록 제외 앱이 맨 앞이면 다시 확인하지 않음", !t.NeedsForegroundPoll);
+            TicksTo(env, t, 120);
+            True("제외 앱이 맨 앞인 동안 주기 작업도 바꾸지 않음", !t.HasActiveApp);
+            t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("a.exe 0-30초", 30, Get(s.Active, "a.exe"));
+            Near("b.exe 60-90초", 30, Get(s.Active, "b.exe"));
+            Near("c.exe 기록 없음", 0, Get(s.Active, "c.exe"));
+        }
+
+        static void T51_PauseClockDisplay()
+        {
+            // 1) 일시정지 기한이 지났는데 타이머가 오지 않아도 주기 작업에서 재개
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(60); t.SetPause(1);              // 120초까지
+            TicksTo(env, t, 180);
+            True("주기 작업에서 재개", !t.IsPaused);
+            t.Shutdown();
+            Near("활성 0-60 + 120-180", 120, Get(Sum(dir, env.Base).Active, "a.exe"));
+
+            // 2) 작은 시각 보정은 구간을 나누지 않고, 큰 변경은 나눈다
+            var env2 = NewEnv(); string dir2 = NewDir();
+            var t2 = NewTracker(env2, dir2);
+            env2.At(60); env2.WallOffset = 1;
+            True("1초 보정은 무시", !t2.OnTimeChanged());
+            env2.At(90); env2.WallOffset = 3600;
+            True("1시간 변경은 반영", t2.OnTimeChanged());
+            env2.At(120); t2.Shutdown();
+            var s2 = Sum(dir2, env2.Base);
+            True("작은 보정으로는 나뉘지 않음 (구간 2개)", s2.ActiveSegments.Count == 2);
+
+            // 3) 화면 꺼짐은 잠금처럼: 잠금과 겹쳐도 둘 다 풀릴 때까지 멈춤
+            var env3 = NewEnv(); string dir3 = NewDir();
+            env3.Visible.Add("a.exe");
+            var t3 = NewTracker(env3, dir3);
+            env3.At(60); t3.SetDisplayOff(true);
+            True("상태: 화면 꺼짐", t3.StatusText() == "화면 꺼짐");
+            env3.At(120); t3.SetLocked(true);
+            env3.At(150); t3.SetDisplayOff(false);
+            True("잠금이 남아 있으면 계속 멈춤", t3.IsLocked);
+            env3.At(180); t3.SetLocked(false);
+            env3.At(240); t3.Shutdown();
+            var s3 = Sum(dir3, env3.Base);
+            Near("활성 0-60 + 180-240", 120, Get(s3.Active, "a.exe"));
+            Near("실행도 멈춤", 120, Get(s3.Running, "a.exe"));
+            Near("PC 사용도 멈춤", 120, s3.PcUsed);
+            Near("PC 켜짐은 계속", 240, s3.PcOn);
+        }
+
         static bool PauseStopsPoll(Tracker t, FakeEnv env)
         {
             t.SetPause(-1);

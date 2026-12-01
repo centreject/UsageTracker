@@ -50,10 +50,18 @@ namespace UsageTracker
             }
         }
 
-        /// <summary>기록 모드에 삭제·초기화를 요청한다. 기록 모드가 없거나 응답하지 않으면 직접 처리한다.</summary>
+        /// <summary>
+        /// 기록 모드에 삭제·초기화를 요청한다. 기록 모드가 없을 때만 직접 처리한다.
+        /// 기록 모드 창이 있는데 응답하지 않으면 직접 고치지 않고 실패로 알린다
+        /// (기록 모드가 덧붙이는 중에 파일을 바꿔치기하면 그 사이 줄이 사라지고, 늦게 도착한 요청을 기록 모드가 또 처리할 수 있다).
+        /// </summary>
         public static void Request(string dir, int op, ICollection<string> ids)
         {
-            if (RecorderLink.SendData(dir, op, ids)) return;   // 기록 모드가 처리함
+            if (RecorderLink.Find(dir) != IntPtr.Zero)
+            {
+                if (RecorderLink.SendData(dir, op, ids)) return;   // 기록 모드가 처리함
+                throw new IOException("기록 프로그램이 응답하지 않습니다. 잠시 뒤 다시 시도해 주십시오.");
+            }
             if (op == OpDelete) DeleteApps(dir, ids);
             else if (op == OpReset) ResetAll(dir);
         }
