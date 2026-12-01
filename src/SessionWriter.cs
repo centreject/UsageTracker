@@ -122,11 +122,15 @@ namespace UsageTracker
         {
             var files = new List<string>();
             // 한 달 넘게 PC를 꺼 둔 뒤 켜도 마지막 월 파일의 열린 구간을 복구할 수 있게 최근 파일 2개를 본다.
+            // 시계가 한때 미래로 잘못 맞춰져 생긴 미래 달 파일은 건너뛴다 (그 파일이 "최근"을 차지하면 이번 달을 복구하지 못한다).
             if (Directory.Exists(dir))
             {
-                var all = Directory.GetFiles(dir, SessionFormat.FilePattern);
-                Array.Sort(all, StringComparer.OrdinalIgnoreCase);
-                for (int i = Math.Max(0, all.Length - 2); i < all.Length; i++) files.Add(all[i]);
+                string limit = Path.GetFileName(SessionFormat.FileFor(dir, now));
+                var all = new List<string>();
+                foreach (var f in Directory.GetFiles(dir, SessionFormat.FilePattern))
+                    if (string.Compare(Path.GetFileName(f), limit, StringComparison.OrdinalIgnoreCase) <= 0) all.Add(f);
+                all.Sort(StringComparer.OrdinalIgnoreCase);
+                for (int i = Math.Max(0, all.Count - 2); i < all.Count; i++) files.Add(all[i]);
             }
             if (files.Count == 0) return 0;
 

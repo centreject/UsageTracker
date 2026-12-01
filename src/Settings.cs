@@ -13,6 +13,8 @@ namespace UsageTracker
 
         public bool IsNew { get; private set; }
 
+        static readonly string[] KnownKeys = { "idleminutes", "autostart", "updatecheck", "exclude" };
+
         public Settings(string dataDir)
         {
             path = Path.Combine(dataDir, "settings.ini");
@@ -83,6 +85,10 @@ namespace UsageTracker
             sb.Append("updateCheck=").Append(UpdateCheck ? 1 : 0).Append("\r\n");
             var ex = Exclude;
             if (ex.Count > 0) sb.Append("exclude=").Append(string.Join("|", ex.ToArray())).Append("\r\n");
+            // 이 버전이 모르는 키(다른 버전이 쓴 설정)는 지우지 않고 그대로 남긴다
+            foreach (var kv in values)
+                if (Array.IndexOf(KnownKeys, kv.Key.ToLowerInvariant()) < 0)
+                    sb.Append(kv.Key).Append('=').Append(kv.Value).Append("\r\n");
             AtomicFile.WriteAllText(path, sb.ToString());
             IsNew = false;
         }

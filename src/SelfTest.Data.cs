@@ -148,13 +148,13 @@ namespace UsageTracker
         {
             string dir = NewDir();
             var p = Ui.UiPrefs.Load(dir);
-            True("처음엔 위치 없음", !p.HasBounds && p.SortCol == 1);
+            True("처음엔 위치 없음", !p.HasBounds && p.SortCol == 1 && !p.ShowRunning);   // 실행 시간 열은 기본 숨김
             p.X = 100; p.Y = 50; p.W = 900; p.H = 600; p.Maximized = true; p.Split = 420; p.Period = 2;
-            p.SortCol = 0; p.SortAsc = true; p.ShowHidden = true; p.FavOnly = true;
+            p.SortCol = 0; p.SortAsc = true; p.ShowHidden = true; p.FavOnly = true; p.ShowRunning = true;
             p.Save(dir);
             var q = Ui.UiPrefs.Load(dir);
             True("저장한 값 그대로", q.HasBounds && q.X == 100 && q.Y == 50 && q.W == 900 && q.H == 600 && q.Maximized
-                && q.Split == 420 && q.Period == 2 && q.SortCol == 0 && q.SortAsc && q.ShowHidden && q.FavOnly);
+                && q.Split == 420 && q.Period == 2 && q.SortCol == 0 && q.SortAsc && q.ShowHidden && q.FavOnly && q.ShowRunning);
         }
 
         static void T47_AppCard()

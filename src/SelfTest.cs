@@ -102,6 +102,9 @@ namespace UsageTracker
                 { "T47 앱 카드: 전체·최근 기간 시간, 사용한 날·최장 연속", T47_AppCard },
                 { "T48 늦은 창 바뀜 알림: 지금 맨 앞 창 다시 확인", T48_StaleForeground },
                 { "T49 체크 상자 너비·자정 시각 표기·기준 팔레트·첫 기록 캐시", T49_UiPolishAndCheckBox },
+                { "T50 맨 앞 창 다시 확인 기한·제외 앱·주기 확인", T50_ForegroundPollWindow },
+                { "T51 일시정지 기한 주기 재개·작은 시각 보정 무시·화면 꺼짐", T51_PauseClockDisplay },
+                { "T52 업데이트 서명·설정 보존·미래 파일 복구·오류 로그 돌리기", T52_SignatureAndFiles },
             };
             foreach (var kv in tests)
             {

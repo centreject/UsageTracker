@@ -21,7 +21,7 @@ Start-Sleep 5;  Send-Msg 'suspend (PBT_APMSUSPEND)'          0x0218 4
 Start-Sleep 6;  Send-Msg 'resume (PBT_APMRESUMEAUTOMATIC)'   0x0218 0x12
 Start-Sleep 5;  Send-Msg 'lock (WTS_SESSION_LOCK)'           0x02B1 7
 Start-Sleep 6;  Send-Msg 'unlock (WTS_SESSION_UNLOCK)'       0x02B1 8
-Start-Sleep 5;  Send-Msg 'time change (WM_TIMECHANGE)'       0x001E 0
+Start-Sleep 5;  Send-Msg 'time change (WM_TIMECHANGE; no split unless clock moved >= 2s)' 0x001E 0
 Start-Sleep 5;  Send-Msg 'close (WM_CLOSE)'                  0x0010 0
 $p.WaitForExit(5000) | Out-Null
 "exited: $($p.HasExited)"

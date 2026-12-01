@@ -16,7 +16,7 @@ namespace UsageTracker.Ui
     /// 새 버전 확인·업데이트. 기록 모드는 네트워크를 쓰지 않고, 일주일에 한 번 이 프로세스(--ui --update-check)를 띄우기만 한다.
     /// GitHub 릴리스 목록에서 버전만 받아 오고(사용 기록·PC 정보는 보내지 않음), 새 버전이 있으면 팝업으로 묻는다.
     /// "이 버전은 다시 알리지 않기"는 그 버전까지만: 더 새 버전이 나오면 다시 알린다.
-    /// 업데이트: zip과 .sha256을 받아 해시를 확인 → 기록 모드 저장 후 종료 → 실행 파일 바꾸기(실행 중 파일은 이름만 바꿔 둠) → 다시 실행.
+    /// 업데이트: .sha256과 서명(.sha256.sig)을 받아 공개키(UpdateKey)로 확인 → zip을 받아 해시 확인 → 기록 모드 저장 후 종료 → 실행 파일 바꾸기(실행 중 파일은 이름만 바꿔 둠) → 다시 실행.
     /// </summary>
     static class Updater
     {
@@ -26,7 +26,7 @@ namespace UsageTracker.Ui
         internal sealed class Release
         {
             public Version Version;
-            public string Tag, Body, HtmlUrl, ZipUrl, ShaUrl;
+            public string Tag, Body, HtmlUrl, ZipName, ZipUrl, ShaUrl, SigUrl;
             public bool Prerelease;
         }
 
@@ -143,18 +143,58 @@ namespace UsageTracker.Ui
                 r.Version = UpdateState.ParseTag(r.Tag);
                 if (r.Version == null) continue;
                 var assets = d.ContainsKey("assets") ? d["assets"] as object[] : null;
+                var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 if (assets != null)
                     foreach (var ao in assets)
                     {
                         var a = ao as Dictionary<string, object>;
                         if (a == null) continue;
-                        string name = Str(a, "name") ?? "", url = Str(a, "browser_download_url");
-                        if (name.EndsWith(".zip.sha256", StringComparison.OrdinalIgnoreCase)) r.ShaUrl = url;
-                        else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) r.ZipUrl = url;
+                        string name = Str(a, "name"), url = Str(a, "browser_download_url");
+                        if (!string.IsNullOrEmpty(name) && url != null) byName[name] = url;
                     }
+                PickAssets(r, byName);
                 list.Add(r);
             }
             return list;
+        }
+
+        /// <summary>
+        /// 릴리스 파일 고르기: zip은 이 버전 이름(UsageTracker-v&lt;버전&gt;.zip)을 우선하고, 해시·서명은 그 zip 이름에 .sha256·.sha256.sig를
+        /// 붙인 파일만 짝으로 본다 (확장자만 보고 고르면 다른 zip의 해시와 짝지어질 수 있다).
+        /// </summary>
+        static void PickAssets(Release r, Dictionary<string, string> byName)
+        {
+            string zip = null;
+            string expected = "UsageTracker-v" + r.Version.ToString(3) + ".zip";
+            if (byName.ContainsKey(expected)) zip = expected;
+            else
+                foreach (var name in byName.Keys)
+                    if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { zip = name; break; }
+            if (zip == null) return;
+            r.ZipName = zip;
+            r.ZipUrl = byName[zip];
+            string url;
+            if (byName.TryGetValue(zip + ".sha256", out url)) r.ShaUrl = url;
+            if (byName.TryGetValue(zip + ".sha256.sig", out url)) r.SigUrl = url;
+        }
+
+        /// <summary>자동 업데이트에 필요한 파일(zip·해시·서명)이 모두 있는지.</summary>
+        static bool HasUpdateFiles(Release r) { return r.ZipUrl != null && r.ShaUrl != null && r.SigUrl != null; }
+
+        /// <summary>
+        /// 해시 파일 내용을 확인한다: 서명이 공개키와 맞고, 첫 칸이 SHA-256 값이며, 파일 이름 칸이 있으면 zip 이름과 같아야 한다.
+        /// 맞으면 해시 값(16진수)을, 아니면 예외를 던진다.
+        /// </summary>
+        internal static string CheckSignedHash(byte[] shaFile, string signature, string zipName, string publicKeyXml = UpdateKey.PublicKeyXml)
+        {
+            if (!UpdateKey.Verify(shaFile, signature, publicKeyXml))
+                throw new Exception("업데이트 파일의 서명이 맞지 않습니다.");
+            var parts = Encoding.UTF8.GetString(shaFile).Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || parts[0].Length != 64)
+                throw new Exception("받은 확인 값(SHA-256) 파일 형식이 맞지 않습니다.");
+            if (parts.Length > 1 && !string.Equals(parts[1].TrimStart('*'), zipName, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("확인 값(SHA-256) 파일이 다른 파일의 것입니다.");
+            return parts[0];
         }
 
         /// <summary>가장 높은 버전. 1.0.0 전에는 사전 릴리스도 대상, 1.0.0부터는 정식 릴리스만. 같은 버전이면 정식을 우선.</summary>
@@ -174,7 +214,7 @@ namespace UsageTracker.Ui
         internal static string PickVersionForTest(string json, string current)
         {
             var r = Pick(ParseReleases(json), new Version(current));
-            return r == null ? null : r.Version.ToString(3) + (r.ZipUrl != null && r.ShaUrl != null ? "+files" : "");
+            return r == null ? null : r.Version.ToString(3) + (HasUpdateFiles(r) ? "+files" : "");
         }
 
         /// <summary>릴리스 페이지 URL이 이 저장소의 HTTPS 주소인지 확인한다 (ShellExecute 스킴 악용 방지).</summary>
@@ -226,13 +266,13 @@ namespace UsageTracker.Ui
 
         static void Apply(Release rel, string dataDir, bool devMode)
         {
-            if (rel.ZipUrl == null || rel.ShaUrl == null)
+            if (!HasUpdateFiles(rel))
             {
                 if (IsSafeReleasePage(rel.HtmlUrl))
                     try { Process.Start(rel.HtmlUrl); } catch { }
-                throw new Exception("이 릴리스에는 자동 업데이트용 파일이 없습니다. 릴리스 페이지에서 직접 받아 주십시오.");
+                throw new Exception("이 릴리스에는 자동 업데이트용 파일(서명 포함)이 없습니다. 릴리스 페이지에서 직접 받아 주십시오.");
             }
-            if (!IsSafeDownloadUrl(rel.ZipUrl) || !IsSafeDownloadUrl(rel.ShaUrl))
+            if (!IsSafeDownloadUrl(rel.ZipUrl) || !IsSafeDownloadUrl(rel.ShaUrl) || !IsSafeDownloadUrl(rel.SigUrl))
                 throw new Exception("허용되지 않은 업데이트 다운로드 주소입니다.");
 
             string work = Path.Combine(Path.GetTempPath(), "UsageTracker-update-" + rel.Version.ToString(3));
@@ -245,13 +285,15 @@ namespace UsageTracker.Ui
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                     wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
-                    wc.DownloadFile(rel.ZipUrl, zip);
+                    // 해시 파일과 서명을 먼저 받아 확인한다 (서명이 틀리면 zip은 받지도 않는다)
                     wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
-                    string sha = wc.DownloadString(rel.ShaUrl);
-                    var parts = (sha ?? "").Trim().Split(new[] { ' ', '\t', '\r', '\n', '*' }, StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length == 0)
-                        throw new Exception("받은 확인 값(SHA-256) 파일이 비어 있습니다.");
-                    if (!string.Equals(parts[0], Sha256(zip), StringComparison.OrdinalIgnoreCase))
+                    byte[] shaFile = wc.DownloadData(rel.ShaUrl);
+                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
+                    string sig = Encoding.ASCII.GetString(wc.DownloadData(rel.SigUrl));
+                    string expectedHash = CheckSignedHash(shaFile, sig, rel.ZipName);
+                    wc.Headers[HttpRequestHeader.UserAgent] = UserAgent;
+                    wc.DownloadFile(rel.ZipUrl, zip);
+                    if (!string.Equals(expectedHash, Sha256(zip), StringComparison.OrdinalIgnoreCase))
                         throw new Exception("받은 파일의 확인 값(SHA-256)이 맞지 않습니다.");
                 }
 

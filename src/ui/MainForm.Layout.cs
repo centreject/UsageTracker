@@ -63,6 +63,11 @@ namespace UsageTracker.Ui
             favOnlyBox.Margin = new Padding(12, 7, 0, 0);
             favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; Populate(SelectedKeys()); OnSelection(); };
             filterBar.Controls.Add(favOnlyBox);
+            runningBox.Text = "실행 시간 열";
+            runningBox.AutoSize = true;
+            runningBox.Margin = new Padding(12, 7, 0, 0);
+            runningBox.CheckedChanged += (s, e) => SetRunningColumn(runningBox.Checked);
+            filterBar.Controls.Add(runningBox);
             searchBox.Width = ScalePx(200);
             searchBox.BorderStyle = BorderStyle.FixedSingle;   // 굵은 입체 테두리가 다크에서 튀지 않게
             searchBox.Margin = new Padding(0, 4, 0, 0);
@@ -165,6 +170,7 @@ namespace UsageTracker.Ui
                 else Rename();
             };
             list.ContextMenuStrip = menu;
+            list.KeepSelectionAt = IsOnStar;   // 선택한 줄의 별을 눌러도 선택은 그대로
             list.MouseClick += (s, e) =>
             {
                 // 이름 칸의 별 자리를 누르면 즐겨찾기 켜고 끄기
@@ -180,13 +186,16 @@ namespace UsageTracker.Ui
             double colK = ScreenDpi() / 96.0;
             list.Columns.Add("이름", (int)(300 * colK));
             list.Columns.Add("활성 시간", (int)(110 * colK), HorizontalAlignment.Right);
-            list.Columns.Add("실행 시간", (int)(110 * colK), HorizontalAlignment.Right);
+            runningColWidth = (int)(110 * colK);
+            list.Columns.Add("실행 시간", 0, HorizontalAlignment.Right);   // 기본 숨김: "실행 시간 열"을 켜면 넓힌다
             list.Columns.Add("비율", (int)(150 * colK), HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
             list.ColumnClick += (s, e) => SortBy(e.Column);
+            // 숨긴 실행 시간 열은 머리글 경계를 끌어도 넓어지지 않게
+            list.ColumnWidthChanging += (s, e) => { if (e.ColumnIndex == 2 && !showRunning) { e.Cancel = true; e.NewWidth = 0; } };
             // 머리글에 마우스를 올리면 열의 뜻 (활성·실행 시간 차이와 "–"의 뜻)
             var headerTips = new HeaderTips(list, new[]
             {
-                "두 번 누르면 이름을 바꿀 수 있고, 아이콘 오른쪽 별 자리를 누르면 즐겨찾기에 넣거나 뺍니다.",
+                "선택한 줄을 한 번 더 누르면 선택이 풀리고, 빠르게 두 번 누르면 이름을 바꿀 수 있습니다.\n아이콘 오른쪽 별 자리를 누르면 즐겨찾기에 넣거나 뺍니다.",
                 "활성 시간: 앱 창을 맨 앞에 두고 실제로 쓴 시간입니다.\n입력이 없으면(자리 비움) 세지 않지만, 소리가 나거나 전체 화면이면 셉니다.",
                 "실행 시간: 앱 창이 열려 있거나 소리를 내던 시간입니다. 자리 비움 중에도 셉니다.\n'–'는 실행 시간을 세지 않는 항목입니다 (Windows 탐색기·바탕화면은 늘 켜져 있어 활성 시간만 셉니다).",
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."

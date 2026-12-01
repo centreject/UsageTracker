@@ -13,7 +13,7 @@ namespace UsageTracker.Ui
     sealed class UiPrefs
     {
         public int X = int.MinValue, Y = int.MinValue, W, H, Split, Period, SortCol = 1;
-        public bool Maximized, SortAsc, ShowHidden, FavOnly;
+        public bool Maximized, SortAsc, ShowHidden, FavOnly, ShowRunning;
 
         public bool HasBounds { get { return X != int.MinValue && W > 0 && H > 0; } }
 
@@ -36,6 +36,7 @@ namespace UsageTracker.Ui
                 p.SortAsc = Int(d, "sortAsc", 0) == 1;
                 p.ShowHidden = Int(d, "showHidden", 0) == 1;
                 p.FavOnly = Int(d, "favOnly", 0) == 1;
+                p.ShowRunning = Int(d, "showRunning", 0) == 1;
             }
             catch { }
             return p;
@@ -56,7 +57,7 @@ namespace UsageTracker.Ui
                 add("x", X); add("y", Y); add("w", W); add("h", H);
                 add("maximized", Maximized ? 1 : 0); add("split", Split); add("period", Period);
                 add("sortCol", SortCol); add("sortAsc", SortAsc ? 1 : 0);
-                add("showHidden", ShowHidden ? 1 : 0); add("favOnly", FavOnly ? 1 : 0);
+                add("showHidden", ShowHidden ? 1 : 0); add("favOnly", FavOnly ? 1 : 0); add("showRunning", ShowRunning ? 1 : 0);
                 AtomicFile.WriteAllText(PathOf(dataDir), sb.ToString());
             }
             catch (Exception ex) { ErrorLog.Write("ui-prefs", ex); }

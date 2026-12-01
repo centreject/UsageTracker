@@ -22,10 +22,13 @@ namespace UsageTracker
 
         IntPtr fgHwnd;
         string fgApp;
+        bool fgExcluded;              // 맨 앞 앱이 기록 제외 앱이라 fgApp이 비어 있음 (다시 확인할 필요 없음)
+        long fgPollUntilTs = long.MinValue;   // 앱이 잡히지 않는 맨 앞 창을 짧게 다시 확인하는 기한
         string lastActiveApp;
-        bool locked, suspended, idle, paused, started;
+        bool sessionLocked, displayOff, suspended, idle, paused, started;
         DateTime pauseUntil;          // DateTime.MaxValue = 다시 켤 때까지
         long lastTickTs;
+        DateTime lastTickWall;        // lastTickTs와 같은 순간의 벽시계 (시각 변경 폭 계산용)
         long lastExceptionTs = long.MinValue;   // 소리·전체 화면 예외가 마지막으로 확인된 시점
         long activeFloorTs = long.MinValue;     // 보조 모니터 시청 되감기 하한 (시작·잠금·절전·일시정지·시각 변경·자정 경계)
         string watchApp;              // 입력은 없지만 다른 모니터에서 보고 있는 앱 (소리 + 보이는 창). 있으면 활성 시간을 이 앱에
@@ -34,6 +37,14 @@ namespace UsageTracker
 
         public int IdleThresholdMs = 5 * 60 * 1000;
         public int TickIntervalMs = 60 * 1000;
+
+        /// <summary>창 바뀜 뒤 앱이 잡히지 않을 때 맨 앞 창을 다시 확인하는 시간. 그 뒤로는 주기 작업에서만 확인한다.</summary>
+        public const int ForegroundPollWindowMs = 10 * 1000;
+
+        /// <summary>이보다 작은 시각 변경(인터넷 시간 동기화 등)은 구간을 나누지 않는다.</summary>
+        public const int TimeChangeToleranceMs = 2000;
+
+        bool locked { get { return sessionLocked || displayOff; } }
 
         public Tracker(IEnv env, SessionWriter writer)
         {
@@ -52,10 +63,14 @@ namespace UsageTracker
         public bool NeedsIdlePoll { get { return idle || watchApp != null; } }
 
         /// <summary>
-        /// 맨 앞 창이 앱으로 잡히지 않아(작업 표시줄, 이미 닫힌 창 등) 활성 구간이 없는 동안 true.
+        /// 맨 앞 창이 앱으로 잡히지 않아(작업 표시줄, 이미 닫힌 창 등) 활성 구간이 없는 동안, 창이 바뀐 뒤 잠깐(ForegroundPollWindowMs) true.
         /// 창 바뀜 알림이 늦게 오거나 빠지면 실제 앱이 맨 앞에 있어도 다음 알림까지 비어 있으므로 짧게 다시 확인한다.
+        /// 기록 제외 앱이나 바탕 화면이 오래 맨 앞에 있어도 1초마다 깨어나지 않도록 기한을 두고, 그 뒤로는 주기 작업이 확인한다.
         /// </summary>
-        public bool NeedsForegroundPoll { get { return started && fgApp == null && watchApp == null && ActiveAllowed; } }
+        public bool NeedsForegroundPoll
+        {
+            get { return started && fgApp == null && !fgExcluded && watchApp == null && ActiveAllowed && env.Ts() < fgPollUntilTs; }
+        }
 
         /// <summary>맨 앞 창이 바뀌었으면 반영한다 (같은 창이면 아무것도 하지 않음). 바뀌었으면 true.</summary>
         public bool PollForeground()
@@ -80,8 +95,23 @@ namespace UsageTracker
 
         string Resolve(IntPtr hwnd)
         {
+            bool ex;
+            return Resolve(hwnd, out ex);
+        }
+
+        string Resolve(IntPtr hwnd, out bool isExcluded)
+        {
             string id = env.AppOf(hwnd);
-            return id != null && excluded.Contains(id) ? null : id;
+            isExcluded = id != null && excluded.Contains(id);
+            return isExcluded ? null : id;
+        }
+
+        /// <summary>맨 앞 창을 정한다. 앱이 잡히지 않으면 잠깐 다시 확인하도록 기한을 연다.</summary>
+        void SetForeground(IntPtr hwnd)
+        {
+            fgHwnd = hwnd;
+            fgApp = Resolve(hwnd, out fgExcluded);
+            fgPollUntilTs = fgApp == null && !fgExcluded ? env.Ts() + Clock.MsToTs(ForegroundPollWindowMs) : long.MinValue;
         }
 
         /// <summary>오늘 PC 사용(U) 시간(초). 트레이 툴팁용.</summary>
@@ -121,7 +151,8 @@ namespace UsageTracker
         public string StatusText()
         {
             if (suspended) return "절전";
-            if (locked) return "잠금";
+            if (sessionLocked) return "잠금";
+            if (displayOff) return "화면 꺼짐";
             if (paused) return pauseUntil == DateTime.MaxValue ? "일시정지 중" : "일시정지 중 (" + pauseUntil.ToString("HH:mm") + "까지)";
             if (idle) return "자리 비움";
             // 트레이를 누르면 맨 앞 창이 작업 표시줄로 바뀌므로, 마지막으로 기록한 앱을 보여 준다
@@ -140,7 +171,7 @@ namespace UsageTracker
         {
             int recovered = writer.Recover(env.Now());
             if (recovered > 0) ErrorLog.Write("recover", new Exception("비정상 종료로 열린 구간 " + recovered + "개를 마지막 저장 시점에서 닫음"));
-            lastTickTs = env.Ts();
+            MarkTick();
             activeFloorTs = lastTickTs;
             started = true;
             OnForeground(env.Foreground());
@@ -157,15 +188,33 @@ namespace UsageTracker
 
         public void OnForeground(IntPtr hwnd)
         {
-            fgHwnd = hwnd;
-            fgApp = Resolve(hwnd);
+            SetForeground(hwnd);
             Reconcile();
         }
 
+        /// <summary>세션 잠금·연결 끊김.</summary>
         public void SetLocked(bool value)
         {
-            if (locked == value) return;
-            locked = value;
+            if (sessionLocked == value) return;
+            bool was = locked;
+            sessionLocked = value;
+            if (locked != was) ApplyLock(locked);
+        }
+
+        /// <summary>
+        /// 화면 꺼짐(모니터 전원·모던 스탠바이). 잠금과 같게 다룬다: 볼 수 없는 화면의 활성·실행·사용 시간은 세지 않고 PC 켜짐만 센다.
+        /// 모던 스탠바이에서는 절전 알림(PBT_APMSUSPEND)이 오지 않아, 이것이 없으면 화면이 꺼진 뒤 앱이 멈출 때까지 실행 시간이 이어진다.
+        /// </summary>
+        public void SetDisplayOff(bool value)
+        {
+            if (displayOff == value) return;
+            bool was = locked;
+            displayOff = value;
+            if (locked != was) ApplyLock(locked);
+        }
+
+        void ApplyLock(bool value)
+        {
             idle = false;
             ClearException();
             activeFloorTs = env.Ts();
@@ -189,7 +238,7 @@ namespace UsageTracker
             }
             else
             {
-                lastTickTs = env.Ts();
+                MarkTick();
                 activeFloorTs = lastTickTs;
                 RefreshForeground();
                 Reconcile();
@@ -210,20 +259,32 @@ namespace UsageTracker
             if (!paused) RefreshRunning();
         }
 
-        /// <summary>시스템 시각이 바뀌면 열린 구간을 모두 닫고 새 시각으로 다시 연다.</summary>
-        public void OnTimeChanged()
+        /// <summary>
+        /// 시스템 시각이 바뀌면 열린 구간을 모두 닫고 새 시각으로 다시 연다.
+        /// 인터넷 시간 동기화처럼 작은 보정(TimeChangeToleranceMs 미만)은 구간을 나누지 않는다. 바뀌었으면 true.
+        /// </summary>
+        public bool OnTimeChanged()
         {
-            CloseAll(env.Ts());
-            lastTickTs = env.Ts();
+            long ts = env.Ts();
+            DateTime expected = lastTickWall.AddSeconds((double)(ts - lastTickTs) / Stopwatch.Frequency);
+            if (Math.Abs((env.Now() - expected).TotalMilliseconds) < TimeChangeToleranceMs) return false;
+            CloseAll(ts);
+            MarkTick();
             activeFloorTs = lastTickTs;
             Reconcile();
             RefreshRunning();
+            return true;
+        }
+
+        void MarkTick()
+        {
+            lastTickTs = env.Ts();
+            lastTickWall = env.Now();
         }
 
         void RefreshForeground()
         {
-            fgHwnd = env.Foreground();
-            fgApp = Resolve(fgHwnd);
+            SetForeground(env.Foreground());
         }
 
         // ---------- 주기 작업 (기본 1분) ----------
@@ -244,16 +305,25 @@ namespace UsageTracker
                 Reconcile();
             }
             lastTickTs = ts;
+            lastTickWall = now;
 
             SplitAtMidnight(now);
 
             if (suspended) return;
 
-            // UWP 창이 막 뜰 때 안쪽 앱이 아직 없어 fgApp이 비어 있었을 수 있으므로 다시 확인한다
-            if (fgApp == null && ActiveAllowed && fgHwnd != IntPtr.Zero && env.Foreground() == fgHwnd)
+            // 일시정지 기한이 지났는데 타이머가 오지 않았으면(절전 등) 여기서 재개한다
+            if (paused && pauseUntil != DateTime.MaxValue && now >= pauseUntil) SetPause(0);
+
+            if (fgApp == null && ActiveAllowed)
             {
-                string resolved = Resolve(fgHwnd);
-                if (resolved != null) { fgApp = resolved; Reconcile(); }
+                IntPtr h = env.Foreground();
+                if (h != fgHwnd) OnForeground(h);   // 다시 확인 기한이 지난 뒤 알림 없이 바뀐 맨 앞 창
+                else if (fgHwnd != IntPtr.Zero && !fgExcluded)
+                {
+                    // UWP 창이 막 뜰 때 안쪽 앱이 아직 없어 fgApp이 비어 있었을 수 있으므로 다시 확인한다
+                    string resolved = Resolve(fgHwnd, out fgExcluded);
+                    if (resolved != null) { fgApp = resolved; Reconcile(); }
+                }
             }
 
             var audioApps = env.AudioApps();

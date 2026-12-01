@@ -64,7 +64,7 @@
 | 바뀐 곳 | 확인 |
 |---|---|
 | 통계 창·설정 창만 (src\ui) | 자체 시험 + 같은 시각대 화면 캡처 비교 (창을 닫으면 프로세스가 끝나 장시간 문제 없음) |
-| 기록 모드 (Tracker, Env, Program, Audio, AppResolver, Native 등) | 위 + **가속 시험** `.\tools\soak.ps1` (기본 24분 = 1분 주기 약 24시간 분량, 1분마다 일시정지·절전·잠금·설정 다시 읽기·저장·시각 변경 이벤트. 설치된 릴리스를 비교용으로 동시에 돌려 PC 쪽 변화(새 창·소리 장치로 두 프로세스 모두 핸들이 느는 계단)를 빼고, 워밍업 뒤 비교용보다 더 는 양이 핸들 +15·예약 메모리 +1.5MB 이하, 오류 없음, 정상 종료) |
+| 기록 모드 (Tracker, Env, Program, Audio, AppResolver, Native 등) | 위 + **가속 시험** `.\tools\soak.ps1` (기본 12분 = 1분 주기 약 12시간 분량 (2026-12-01: 하루 켜 두는 시간이 많아야 12시간가량이라 24시간 가정을 줄임. 지금까지 기록 프로그램 한 프로세스의 최장 실행 6시간), 1분마다 일시정지·절전·잠금·설정 다시 읽기·저장·시각 변경 이벤트. 설치된 릴리스를 비교용으로 동시에 돌려 PC 쪽 변화(새 창·소리 장치로 두 프로세스 모두 핸들이 느는 계단)를 빼고, 워밍업 뒤 비교용보다 더 는 양이 핸들 +15·예약 메모리 +1.5MB 이하, 오류 없음, 정상 종료) |
 | 절전·잠금·로그인·자동 시작·설치 처리 | 위 + 실제로 한 번씩 (절전 1회, 재부팅 1회) |
 
 - 가속 시험은 시험 폴더(%TEMP%)에서 돌아 설치본과 무관. Claude 안에서 돌려도 된다 (데이터 폴더가 %LOCALAPPDATA% 밖이고 자동 시작을 건드리지 않음)
@@ -72,8 +72,10 @@
 
 ## 릴리스 절차 (자동 업데이트 때문에 바뀜, 2026-11-27)
 
-- VERSION·CHANGELOG 갱신 → `.\tools\package.ps1` → 커밋·주석 태그·push → `gh release create v<ver> dist\UsageTracker-v<ver>.zip dist\UsageTracker-v<ver>.zip.sha256 --prerelease ...` (1.0.0부터는 --prerelease 빼기: 1.0 이후 앱은 정식 릴리스만 알림)
-- **.sha256 파일이 없으면 앱이 자동 업데이트하지 않고 릴리스 페이지만 연다**
+- VERSION·CHANGELOG 갱신 → `.\tools\package.ps1 -RequireSignature` → 커밋·주석 태그·push → `gh release create v<ver> dist\UsageTracker-v<ver>.zip dist\UsageTracker-v<ver>.zip.sha256 dist\UsageTracker-v<ver>.zip.sha256.sig --prerelease ...` (1.0.0부터는 --prerelease 빼기: 1.0 이후 앱은 정식 릴리스만 알림)
+- **.sha256 또는 서명(.sha256.sig)이 없으면 앱이 자동 업데이트하지 않고 릴리스 페이지만 연다** (0.9.11부터)
+- 서명 비밀키: `%USERPROFILE%\.usagetracker\update-signing-key.xml` (2026-12-01 `tools\make-signing-key.ps1`로 만듦, 저장소 밖, **백업 필요**). 공개키는 `src\UpdateKey.cs`. 키를 잃으면 새 키를 만들어 공개키를 바꾼 버전을 한 번 수동 설치로 배포해야 한다
+- 0.9.10 이하 설치본은 서명을 확인하지 않으므로 0.9.11로는 기존 방식(해시만)으로 올라간다. 서명 확인은 0.9.11 설치 뒤의 업데이트부터 적용
 - 업데이트 확인 상태: 데이터 폴더 update.ini (lastCheck, skip). 시험: `--ui --update-check --manual --yes --data=<시험 폴더>` (--yes는 시험 폴더에서만 팝업 없이 진행)
 
 ## 작업 규칙·주의 (지금까지 겪은 것)
