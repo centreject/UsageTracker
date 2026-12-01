@@ -9,15 +9,16 @@ namespace UsageTracker.Ui
 {
     /// <summary>
     /// 앱 목록. 혼자 선택된 줄을 한 번 더 누르면 선택을 푼다 (목록이 꽉 차 빈 공간을 누를 수 없을 때도 취소할 수 있게).
-    /// 빠르게 두 번 누르기(이름 바꾸기)와 구별하려고 더블클릭 시간만큼 기다렸다가 푼다.
-    /// 그 사이 두 번째 누름이 오면 Windows가 WM_LBUTTONDBLCLK로 보내므로 그때 대기 중인 해제를 취소한다.
+    /// 누르는 즉시 푼다. 그 누름이 빠르게 두 번 누르기(이름 바꾸기)의 첫 번째였으면, 두 번째 누름(WM_LBUTTONDBLCLK)에서
+    /// 그 줄을 다시 선택한 뒤 기본 처리에 넘겨 이름 바꾸기가 열리게 한다. (전에는 더블클릭 시간만큼 기다렸다 풀어 굼떴다)
     /// 이미 선택된 줄의 누름은 기본 처리에 넘기지 않는다: 기본 목록은 그때 더블클릭 시간 뒤에 그 줄을 다시 선택해
     /// 여기서 푼 선택을 되돌린다 (끌어 놓기·이름 편집용 동작이라 이 목록에는 필요 없다).
     /// </summary>
     sealed class AppListView : ListView
     {
         const int WM_LBUTTONDOWN = 0x0201, WM_LBUTTONDBLCLK = 0x0203;
-        readonly Timer deselect = new Timer();
+        ListViewItem justCleared;   // 방금 눌러서 선택을 푼 줄 (더블클릭이면 되살린다)
+        int clearedAt;
 
         /// <summary>이 자리를 누르면 선택을 풀지 않는다 (예: 즐겨찾기 별).</summary>
         public Func<ListViewItem, int, bool> KeepSelectionAt;
@@ -26,38 +27,42 @@ namespace UsageTracker.Ui
         {
             // 1분마다 새로 고칠 때 지웠다 다시 그리는 깜빡임을 없앤다 (LVS_EX_DOUBLEBUFFER)
             DoubleBuffered = true;
-            deselect.Tick += (s, e) => { deselect.Stop(); SelectedItems.Clear(); };
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_LBUTTONDOWN)
+            if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
             {
-                deselect.Stop();
                 int lp = m.LParam.ToInt32();
                 int x = (short)(lp & 0xFFFF), y = (short)((lp >> 16) & 0xFFFF);
                 var item = HitTest(new Point(x, y)).Item;
-                bool soleSelected = item != null && item.Selected && SelectedItems.Count == 1
-                    && (ModifierKeys & (Keys.Control | Keys.Shift)) == 0;
-                if (soleSelected && (KeepSelectionAt == null || !KeepSelectionAt(item, x)))
+                if (m.Msg == WM_LBUTTONDOWN)
                 {
-                    if (!Focused) Focus();
-                    deselect.Interval = Math.Max(100, SystemInformation.DoubleClickTime);
-                    deselect.Start();
-                    return;
+                    justCleared = null;
+                    bool soleSelected = item != null && item.Selected && SelectedItems.Count == 1
+                        && (ModifierKeys & (Keys.Control | Keys.Shift)) == 0;
+                    if (soleSelected && (KeepSelectionAt == null || !KeepSelectionAt(item, x)))
+                    {
+                        if (!Focused) Focus();
+                        SelectedItems.Clear();
+                        justCleared = item;
+                        clearedAt = Environment.TickCount;
+                        return;
+                    }
+                }
+                else
+                {
+                    // 방금 푼 줄을 빠르게 한 번 더 눌렀다 → 더블클릭: 선택을 되살려 이름 바꾸기로
+                    if (justCleared != null && item == justCleared && !justCleared.Selected
+                        && unchecked(Environment.TickCount - clearedAt) <= SystemInformation.DoubleClickTime)
+                    {
+                        justCleared.Selected = true;
+                        justCleared.Focused = true;
+                    }
+                    justCleared = null;
                 }
             }
-            else if (m.Msg == WM_LBUTTONDBLCLK)
-            {
-                deselect.Stop();
-            }
             base.WndProc(ref m);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) deselect.Dispose();
-            base.Dispose(disposing);
         }
     }
 
