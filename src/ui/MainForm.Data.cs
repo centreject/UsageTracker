@@ -266,23 +266,53 @@ namespace UsageTracker.Ui
             });
 
             maxRatio = rows.Count == 0 ? 0 : rows.Max(r => r.Ratio);   // 비율 막대는 가장 많이 쓴 앱을 꽉 찬 길이로
-            list.BeginUpdate();
-            list.Items.Clear();
+            var shown = new List<Row>();
             foreach (var r in rows)
             {
                 if (favOnly && !r.Favorite) continue;   // 보기만 거른다 (합계·비율은 그대로)
                 if (search.Length > 0 && !Matches(r)) continue;
+                shown.Add(r);
+            }
+
+            list.BeginUpdate();
+            // 줄과 순서가 그대로면(1분마다 시간만 바뀌는 새로 고침) 글자만 고친다: 지우고 다시 넣으면 목록이 깜빡이고 선택도 풀렸다 다시 잡힌다
+            bool sameRows = list.Items.Count == shown.Count;
+            for (int i = 0; sameRows && i < shown.Count; i++)
+                sameRows = string.Equals(((Row)list.Items[i].Tag).Key, shown[i].Key, StringComparison.OrdinalIgnoreCase);
+            if (!sameRows) list.Items.Clear();
+            for (int i = 0; i < shown.Count; i++)
+            {
+                var r = shown[i];
+                string name = r.Hidden && r.Key != HiddenKey ? r.Name + " (숨김)" : r.Name;
+                string active = r.Active > 0 ? Fmt.Short(r.Active) : "–";
+                string running = r.Running > 0 ? Fmt.Short(r.Running) : "–";
+                string ratio = r.Active > 0 ? Fmt.Pct(r.Ratio) : "–";
+                Color fore = r.Hidden ? theme.Subtle : list.ForeColor;
+                if (sameRows)
+                {
+                    var item = list.Items[i];
+                    item.Tag = r;
+                    if (item.Text != name) item.Text = name;
+                    if (item.ForeColor != fore) item.ForeColor = fore;
+                    if (item.SubItems[1].Text != active) item.SubItems[1].Text = active;
+                    if (item.SubItems[2].Text != running) item.SubItems[2].Text = running;
+                    if (item.SubItems[3].Text != ratio) item.SubItems[3].Text = ratio;
+                    bool sel = keepSet.Contains(r.Key);
+                    if (item.Selected != sel) item.Selected = sel;
+                    continue;
+                }
                 if (!images.Images.ContainsKey(r.Key))
                     images.Images.Add(r.Key, icons.Get(r.Key, PathOf(r.Key)));
-                var item = new ListViewItem(r.Hidden && r.Key != HiddenKey ? r.Name + " (숨김)" : r.Name, r.Key) { Tag = r };
-                if (r.Hidden) item.ForeColor = theme.Subtle;
-                item.SubItems.Add(r.Active > 0 ? Fmt.Short(r.Active) : "–");
-                item.SubItems.Add(r.Running > 0 ? Fmt.Short(r.Running) : "–");
-                item.SubItems.Add(r.Active > 0 ? Fmt.Pct(r.Ratio) : "–");
-                list.Items.Add(item);
-                if (keepSet.Contains(r.Key)) item.Selected = true;
+                var added = new ListViewItem(name, r.Key) { Tag = r };
+                if (r.Hidden) added.ForeColor = theme.Subtle;
+                added.SubItems.Add(active);
+                added.SubItems.Add(running);
+                added.SubItems.Add(ratio);
+                list.Items.Add(added);
+                if (keepSet.Contains(r.Key)) added.Selected = true;
             }
             list.EndUpdate();
+            if (sameRows) list.Invalidate();   // 비율 막대(직접 그림)는 글자가 같아도 길이가 바뀔 수 있다
             SortArrow.RepaintHeader(list);
             FitNameColumn();
         }

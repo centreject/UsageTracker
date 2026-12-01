@@ -80,7 +80,10 @@ namespace UsageTracker.Ui
             return t.ToString("HH:mm");
         }
 
-        void ShowDetail(string key)
+        // 오른쪽 패널을 새로 만드는 동안은 그리지 않고, 다 만든 뒤 한 번에 그린다 (1분마다 새로 고칠 때 깜빡이지 않게)
+        void ShowDetail(string key) { Redraw.Run(detail, () => BuildDetail(key)); }
+
+        void BuildDetail(string key)
         {
             detail.SuspendLayout();
             detailTip.RemoveAll();

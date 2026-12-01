@@ -24,6 +24,8 @@ namespace UsageTracker.Ui
 
         public AppListView()
         {
+            // 1분마다 새로 고칠 때 지웠다 다시 그리는 깜빡임을 없앤다 (LVS_EX_DOUBLEBUFFER)
+            DoubleBuffered = true;
             deselect.Tick += (s, e) => { deselect.Stop(); SelectedItems.Clear(); };
         }
 
@@ -56,6 +58,28 @@ namespace UsageTracker.Ui
         {
             if (disposing) deselect.Dispose();
             base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>컨트롤 다시 그리기를 잠시 멈췄다 한 번에 그린다 (자식 컨트롤을 지우고 새로 만드는 동안 깜빡이지 않게).</summary>
+    static class Redraw
+    {
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        const int WM_SETREDRAW = 0x000B;
+
+        public static void Run(Control c, Action action)
+        {
+            bool off = c.IsHandleCreated && c.Visible;
+            if (off) SendMessage(c.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            try { action(); }
+            finally
+            {
+                if (off)
+                {
+                    SendMessage(c.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                    c.Invalidate(true);
+                }
+            }
         }
     }
 
