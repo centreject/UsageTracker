@@ -10,12 +10,12 @@ namespace UsageTracker.Ui
         public static int Run(string dataDir, string[] args)
         {
             Recorder.DataDir = dataDir;
-            int view = 0; string select = null;
+            int view = -1; string select = null;
             bool settingsOnly = false, devMode = false, favOnly = false, updateCheck = false, manual = false, autoYes = false;
             string search = null;
             foreach (var a in args)
             {
-                if (a.StartsWith("--view=")) int.TryParse(a.Substring(7), out view);
+                if (a.StartsWith("--view=")) { int v; if (int.TryParse(a.Substring(7), out v) && v >= 0 && v < 4) view = v; }
                 else if (a.StartsWith("--select=")) select = a.Substring(9);
                 else if (a == "--settings") settingsOnly = true;
                 else if (a == "--favonly") favOnly = true;

@@ -9,7 +9,8 @@
 - 비정상 종료 복구(`SessionWriter.Recover`)가 최근 2개 월 파일의 `lastFlush`를 파일별로 분리해, 전달에 미복구 `O`가 남아 있어도 다음 달 `F` 시각까지 유령 시간이 영구 기록되지 않도록 수정
 - 64비트 환경에서 `RecorderLink.ParseData` 및 `Program.WindowProc`의 `IntPtr.ToInt32()` 호출을 `ToInt64()` 기반으로 바꿔 상위 32비트가 채워진 `WM_COPYDATA` 수신 시 `OverflowException` 방지
 - 월말 자정 직후 첫 `Tick()` 전에 저장(`Tracker.Flush`) 요청이 오면 절전 공백이 없는 정상 상태에 한해 먼저 자정 분할을 수행해 새 달 파일에 `O`와 `F`가 짝을 이루도록 수정
-- 복구 안내(`[recover]`)가 `ErrorLog.Count`를 올려 트레이 메뉴에 `"오류 1건"`으로 표시되던 불일치 수정 및 로그 시각을 `SessionFormat.FormatTime`으로 통일
+- 복구 안내(`[recover]`)가 `ErrorLog.Count`를 올려 트레이 메뉴에 `"오류 1건"`으로 표시되던 불일치 수정 및 `ErrorLog`·`TodayErrorCount` 로그 날짜 형식을 `InvariantCulture`로 통일
+- 통계 창 `--view=0`(일 보기) 옵션이 `ui.ini`에 저장된 이전 기간 탭에 밀려 무시되던 문제 수정
 - 타임라인(`TimelineControl`)의 이전 클릭 좌표 `downAt` 잔류로 인한 유령 드래그 확대·캡처 상실(`OnMouseCaptureChanged`) 미처리 및 `FillRounded`의 좁은/빈 사각형 `AddArc` 예외 위험 수정, 자체 시험 T57 추가 (57개 시험·322개 확인)
 
 ## [0.9.19] - 2026-12-01

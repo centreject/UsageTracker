@@ -77,8 +77,8 @@ namespace UsageTracker.Ui
         readonly Timer refreshTimer = new Timer { Interval = 60000 };
         Font titleFont, boldFont;
 
-        /// <summary>처음 보여 줄 기간(0=일 1=주 2=월 3=년)과 선택할 앱. 화면 확인용 (--view=, --select=).</summary>
-        public int InitialView;
+        /// <summary>처음 보여 줄 기간(0=일 1=주 2=월 3=년, -1=저장값 사용)과 선택할 앱. 화면 확인용 (--view=, --select=).</summary>
+        public int InitialView = -1;
         public string InitialSelect;
         public bool InitialFavOnly;   // --favonly (화면 확인용)
         public string InitialSearch;  // --search= (화면 확인용)
@@ -179,7 +179,7 @@ namespace UsageTracker.Ui
                     showHiddenBox.Checked = prefs.ShowHidden;
                     favOnlyBox.Checked = InitialFavOnly || prefs.FavOnly;
                     runningBox.Checked = prefs.ShowRunning;
-                    int view = InitialView > 0 ? InitialView : prefs.Period;
+                    int view = InitialView >= 0 ? InitialView : prefs.Period;
                     if (view > 0 && view < 4) tabs[view].Checked = true;
                     if (InitialSearch != null) searchBox.Text = InitialSearch;
                 }
