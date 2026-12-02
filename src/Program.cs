@@ -269,13 +269,13 @@ namespace UsageTracker
                         return IntPtr.Zero;
 
                     case Tray.CallbackMessage:
-                        int ev = lParam.ToInt32() & 0xFFFF;
+                        int ev = unchecked((int)lParam.ToInt64()) & 0xFFFF;
                         if (ev == Native.WM_RBUTTONUP) { OnMenu(); UpdateIdleTimer(); UpdateTip(); }
                         else if (ev == Native.WM_LBUTTONDBLCLK) LaunchUi();
                         return IntPtr.Zero;
 
                     case Native.WM_WTSSESSION_CHANGE:
-                        int code = wParam.ToInt32();
+                        int code = unchecked((int)wParam.ToInt64());
                         if (code == Native.WTS_SESSION_LOCK || code == Native.WTS_CONSOLE_DISCONNECT || code == Native.WTS_REMOTE_DISCONNECT)
                             tracker.SetLocked(true);
                         else if (code == Native.WTS_SESSION_UNLOCK || code == Native.WTS_CONSOLE_CONNECT || code == Native.WTS_REMOTE_CONNECT)
@@ -285,7 +285,7 @@ namespace UsageTracker
                         return IntPtr.Zero;
 
                     case Native.WM_POWERBROADCAST:
-                        int pbt = wParam.ToInt32();
+                        int pbt = unchecked((int)wParam.ToInt64());
                         if (pbt == Native.PBT_APMSUSPEND) { if (tracker.SetSuspended(true)) Health.Log("suspend"); }
                         else if (pbt == Native.PBT_APMRESUMEAUTOMATIC || pbt == Native.PBT_APMRESUMESUSPEND) { if (tracker.SetSuspended(false)) Health.Log("resume"); }
                         else if (pbt == Native.PBT_POWERSETTINGCHANGE)
@@ -310,7 +310,7 @@ namespace UsageTracker
                         return IntPtr.Zero;
 
                     case RecorderLink.WM_COMMAND: // 메뉴와 같은 명령 (CmdErrors처럼 창을 여는 명령은 제외)
-                        int c = wParam.ToInt32() & 0xFFFF;
+                        int c = unchecked((int)wParam.ToInt64()) & 0xFFFF;
                         if (c != Tray.CmdErrors) { Execute(c); UpdateIdleTimer(); UpdateTip(); }
                         return IntPtr.Zero;
 

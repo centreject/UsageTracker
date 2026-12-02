@@ -24,7 +24,8 @@ namespace UsageTracker
 
         public static void Write(string context, Exception ex)
         {
-            Count++;
+            // 복구 안내([recover])는 정상 복구 기록이므로 트레이 오류 수에 넣지 않는다 (통계 창 TodayErrorCount·health-report와 동일)
+            if (!string.Equals(context, "recover", StringComparison.OrdinalIgnoreCase)) Count++;
             try
             {
                 if (path == null) return;
@@ -37,7 +38,7 @@ namespace UsageTracker
                     File.Move(path, old);
                 }
                 File.AppendAllText(path,
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + context + "] " + ex + Environment.NewLine,
+                    SessionFormat.FormatTime(DateTime.Now) + " [" + context + "] " + ex + Environment.NewLine,
                     AtomicFile.Utf8NoBom);
             }
             catch { }
