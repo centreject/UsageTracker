@@ -5,6 +5,10 @@
 
 ## [미출시]
 
+## [0.9.20] - 2026-12-02
+
+PR #8 (v0.9.19 점검 버그 수정). 기록 프로그램 내부가 바뀜: 가속 시험(12분) 통과, 타임라인 조작은 직접 확인
+
 ### 수정
 - 비정상 종료 복구(`SessionWriter.Recover`)가 최근 2개 월 파일의 `lastFlush`를 파일별로 분리해, 전달에 미복구 `O`가 남아 있어도 다음 달 `F` 시각까지 유령 시간이 영구 기록되지 않도록 수정
 - 64비트 환경에서 `RecorderLink.ParseData` 및 `Program.WindowProc`의 `IntPtr.ToInt32()` 호출을 `ToInt64()` 기반으로 바꿔 상위 32비트가 채워진 `WM_COPYDATA` 수신 시 `OverflowException` 방지
