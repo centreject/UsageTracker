@@ -90,8 +90,9 @@ namespace UsageTracker
             ids = new string[0];
             if (lParam == IntPtr.Zero) return false;
             var cds = (COPYDATASTRUCT)Marshal.PtrToStructure(lParam, typeof(COPYDATASTRUCT));
-            op = cds.dwData.ToInt32();
-            if (op != OpDelete && op != OpReset) return false;
+            long rawOp = cds.dwData.ToInt64();
+            if (rawOp != OpDelete && rawOp != OpReset) return false;
+            op = (int)rawOp;
             string s = cds.cbData > 0 && cds.lpData != IntPtr.Zero
                 ? Marshal.PtrToStringUni(cds.lpData, cds.cbData / 2).TrimEnd('\0')
                 : "";

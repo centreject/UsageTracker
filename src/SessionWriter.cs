@@ -135,25 +135,41 @@ namespace UsageTracker
             if (files.Count == 0) return 0;
 
             var openKeys = new Dictionary<string, Segment>(StringComparer.Ordinal);
-            DateTime lastFlush = DateTime.MinValue;
+            var openFile = new Dictionary<string, string>(StringComparer.Ordinal);
+            var fileFlush = new Dictionary<string, DateTime>(StringComparer.Ordinal);
             foreach (var f in files)
             {
+                DateTime lastFlush = DateTime.MinValue;
                 foreach (var line in AtomicFile.ReadLinesShared(f))
                 {
                     var p = line.Split('\t');
                     DateTime t;
                     if (SessionFormat.IsOpen(p) && SessionFormat.TryParseTime(p[2], out t))
-                        openKeys[p[1] + "|" + p[2] + "|" + p[3]] = new Segment { Kind = p[1][0], Start = t, AppId = p[3], Logged = true };
+                    {
+                        string k = p[1] + "|" + p[2] + "|" + p[3];
+                        openKeys[k] = new Segment { Kind = p[1][0], Start = t, AppId = p[3], Logged = true };
+                        openFile[k] = f;
+                    }
                     else if (SessionFormat.IsClosed(p))
-                        openKeys.Remove(p[0] + "|" + p[1] + "|" + p[3]);
+                    {
+                        string k = p[0] + "|" + p[1] + "|" + p[3];
+                        openKeys.Remove(k);
+                        openFile.Remove(k);
+                    }
                     else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out t) && t > lastFlush)
+                    {
                         lastFlush = t;
+                    }
                 }
+                fileFlush[f] = lastFlush;
             }
             if (openKeys.Count == 0) return 0;
 
-            foreach (var s in openKeys.Values)
-                AddClosed(s, lastFlush > s.Start ? lastFlush : s.Start);
+            foreach (var kv in openKeys)
+            {
+                DateTime flush = fileFlush[openFile[kv.Key]];
+                AddClosed(kv.Value, flush > kv.Value.Start ? flush : kv.Value.Start);
+            }
             Flush(now, new Segment[0]);
             return openKeys.Count;
         }

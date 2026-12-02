@@ -565,12 +565,17 @@ namespace UsageTracker
 
         public void Flush()
         {
+            DateTime now = env.Now();
+            // 자정·월말을 막 넘긴 직후 첫 Tick() 전에 저장 요청이 오면 먼저 자정 분할을 마쳐 새 달 파일에 O와 F가 짝을 이루게 한다
+            // (절전 누락 공백이 있는 상태에서는 Tick()의 공백 절단이 먼저 처리되도록 건너뛴다)
+            if (started && !suspended && (env.Ts() - lastTickTs) * 1000 / Stopwatch.Frequency <= TickIntervalMs * 3L)
+                SplitAtMidnight(now);
             var open = new List<Segment>();
             if (on != null) open.Add(on);
             if (used != null) open.Add(used);
             if (active != null) open.Add(active);
             open.AddRange(running.Values);
-            writer.Flush(env.Now(), open);
+            writer.Flush(now, open);
             writer.AppendAppInfo(env.NewApps);
         }
     }

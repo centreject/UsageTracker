@@ -171,7 +171,7 @@ namespace UsageTracker.Ui
             {
                 string f = Path.Combine(dataDir, "error.log");
                 if (!File.Exists(f)) return 0;
-                string prefix = DateTime.Today.ToString("yyyy-MM-dd ");
+                string prefix = DateTime.Today.ToString("yyyy-MM-dd ", System.Globalization.CultureInfo.InvariantCulture);
                 int n = 0;
                 foreach (var line in AtomicFile.ReadLinesShared(f))
                     if (line.StartsWith(prefix) && !line.Contains("[recover]")) n++;

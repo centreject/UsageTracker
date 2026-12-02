@@ -12,7 +12,7 @@ namespace UsageTracker.Ui
     /// 확대하면 막대 아래 가로 스크롤바로 옮기고(Shift+휠도), Z로 한 단계 되돌리고, "전체 보기"·두 번 클릭으로 원래대로.
     /// 마우스를 올리면 앱·시각, 누르면 그 앱을 선택한다. 아래에 상위 앱 범례.
     /// </summary>
-    sealed class TimelineControl : Control
+    class TimelineControl : Control
     {
         readonly TimelineViewState view = new TimelineViewState();
         List<RawSeg> segs = new List<RawSeg>();
@@ -34,7 +34,7 @@ namespace UsageTracker.Ui
 
         // 끌기: 막대 위에서는 구간 고르기(놓으면 그 구간으로 확대), 스크롤바 손잡이에서는 옮기기
         enum Drag { None, Select, Thumb }
-        Drag drag; Point downAt; bool suppressClick; float selX1, selX2;
+        Drag drag; Point downAt; bool mouseDownOnBar, suppressClick; float selX1, selX2;
         DateTime thumbStartView, thumbRangeFrom, thumbRangeTo; float thumbDragWidth;
         RectangleF resetRect;   // "전체 보기" 단추 (확대했을 때만)
         bool thumbHot;          // 스크롤바 손잡이 위에 마우스가 있음
@@ -312,7 +312,7 @@ namespace UsageTracker.Ui
             base.OnMouseDown(e);
             Focus();   // 휠 입력을 받도록
             if (e.Button != MouseButtons.Left) return;
-            downAt = e.Location; drag = Drag.None; suppressClick = false;
+            downAt = e.Location; drag = Drag.None; mouseDownOnBar = false; suppressClick = false;
             if (!resetRect.IsEmpty && resetRect.Contains(e.Location)) { ResetView(); suppressClick = true; return; }
             RectangleF thumb;
             if (ScrollGeometry(out thumb) && OnScrollBar(e.Location))
@@ -333,7 +333,9 @@ namespace UsageTracker.Ui
                 var at = a.AddSeconds((e.X - t.Left) / t.Width * (b - a).TotalSeconds);
                 view.PanTo(at.AddSeconds(-(view.ViewEnd - view.ViewStart).TotalSeconds / 2), a, b);
                 Invalidate();
+                return;
             }
+            mouseDownOnBar = OnBar(e.Location);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -348,8 +350,21 @@ namespace UsageTracker.Ui
             }
             else if (drag == Drag.Thumb) suppressClick = true;
             drag = Drag.None;
+            mouseDownOnBar = false;
             Cursor = Cursors.Default;
             Invalidate();
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (drag != Drag.None || mouseDownOnBar)
+            {
+                drag = Drag.None;
+                mouseDownOnBar = false;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -362,7 +377,7 @@ namespace UsageTracker.Ui
                 Invalidate();
                 return;
             }
-            if (e.Button == MouseButtons.Left && (drag == Drag.Select || (drag == Drag.None && OnBar(downAt) && Math.Abs(e.X - downAt.X) > 4)))
+            if (e.Button == MouseButtons.Left && (drag == Drag.Select || (drag == Drag.None && mouseDownOnBar && Math.Abs(e.X - downAt.X) > 4)))
             {
                 if (drag != Drag.Select) { drag = Drag.Select; selX1 = downAt.X; }
                 selX2 = e.X;
@@ -406,6 +421,9 @@ namespace UsageTracker.Ui
 
         public static void FillRounded(Graphics g, Brush b, RectangleF r, float radius)
         {
+            if (r.Width <= 0 || r.Height <= 0) return;
+            radius = Math.Min(radius, Math.Min(r.Width, r.Height) / 2f);
+            if (radius < 0.5f) { g.FillRectangle(b, r); return; }
             using (var path = new GraphicsPath())
             {
                 float d = radius * 2;

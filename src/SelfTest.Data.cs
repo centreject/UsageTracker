@@ -365,5 +365,115 @@ namespace UsageTracker
                 True("핸들 생성 전 테마 재적용 시 최신 라이트 배경 유지", lv.BackColor == light.Back);
             }
         }
+
+        static void T57_RecoverIpcFlushErrorAndTimeline()
+        {
+            var u = AtomicFile.Utf8NoBom;
+
+            // 1) SessionWriter.Recover: 두 월 파일에 미복구 O가 있을 때 각 파일 자신의 마지막 F로 닫는다
+            string dir = NewDir();
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 11, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-11-15 10:00:00\told.exe\r\n" +
+                "F\t2026-11-15 10:05:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir, new DateTime(2026, 12, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-12-20 14:50:00\tcur.exe\r\n" +
+                "F\t2026-12-20 15:00:00\r\n", u);
+            int rec = new SessionWriter(dir).Recover(new DateTime(2026, 12, 20, 15, 5, 0));
+            True("두 달 미복구 O 2건 복구", rec == 2);
+            var segs = UsageReader.Read(dir, new DateTime(2026, 11, 1), new DateTime(2027, 1, 1), new DateTime(2026, 12, 20, 15, 10, 0), false);
+            var sum = UsageReader.Summarize(segs, id => id, new DateTime(2026, 11, 1), new DateTime(2027, 1, 1), false);
+            Near("전달 미복구 O는 전달 F(5분)까지만 복구", 300, Get(sum.Active, "old.exe"));
+            Near("이번 달 미복구 O는 이번 달 F(10분)까지 복구", 600, Get(sum.Active, "cur.exe"));
+
+            // 2) RecorderLink.ParseData: x64 상위 32비트가 채워진 dwData에도 OverflowException 없이 false
+            IntPtr cdsPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(
+                System.Runtime.InteropServices.Marshal.SizeOf(typeof(RecorderLink.COPYDATASTRUCT)));
+            try
+            {
+                var hiCds = new RecorderLink.COPYDATASTRUCT { dwData = new IntPtr(0x00007FF012345678L), cbData = 0, lpData = IntPtr.Zero };
+                System.Runtime.InteropServices.Marshal.StructureToPtr(hiCds, cdsPtr, false);
+                int op; string[] ids;
+                bool ok = false; bool threw = false;
+                try { ok = RecorderLink.ParseData(cdsPtr, out op, out ids); }
+                catch { threw = true; }
+                True("64비트 상위 비트 dwData 예외 없이 거부", !threw && !ok);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(cdsPtr); }
+
+            // 3) Tracker.Flush: 월말 자정 직후 첫 Tick 전 Flush에서 자정 분할 + 절전 공백 시에는 선분할 금지
+            var env = new FakeEnv { Base = new DateTime(2026, 11, 30, 23, 59, 0) };
+            string dir2 = NewDir();
+            var t = NewTracker(env, dir2);
+            env.At(30); t.Flush();                  // 23:59:30 (11월 파일에 O 기록)
+            env.At(85); t.Flush();                  // 12월 1일 00:00:25 (첫 Tick 전 RequestFlush)
+            var decNow = new DateTime(2026, 12, 1, 0, 0, 40);
+            var novSegs = UsageReader.Read(dir2, new DateTime(2026, 11, 30), new DateTime(2026, 12, 1), decNow, true);
+            var decSegs = UsageReader.Read(dir2, new DateTime(2026, 12, 1), new DateTime(2026, 12, 2), decNow, true);
+            Near("월말 자정 전 Flush 분할: 11월 30일 60초", 60, Get(UsageReader.Summarize(novSegs, id => id, new DateTime(2026, 11, 30), new DateTime(2026, 12, 1)).Active, "a.exe"));
+            Near("월말 자정 직후 Flush 분할: 12월 1일 40초(now 연장)", 40, Get(UsageReader.Summarize(decSegs, id => id, new DateTime(2026, 12, 1), new DateTime(2026, 12, 2)).Active, "a.exe"));
+            env.At(120); t.Shutdown();
+
+            var envGap = new FakeEnv { Base = new DateTime(2026, 11, 30, 22, 0, 0) };
+            string dirGap = NewDir();
+            var tGap = NewTracker(envGap, dirGap);
+            envGap.At(60); tGap.Tick();             // 22:01:00 정상 Tick
+            envGap.At(3 * 3600); tGap.Flush();      // 3시간 공백 뒤 Tick 전 Flush → 자정 선분할하면 안 됨
+            tGap.Tick();                            // 공백 절단(22:02:00)
+            envGap.At(3 * 3600 + 60); tGap.Shutdown();
+            Near("자정 넘긴 절전 공백 중 Flush가 2시간을 채우지 않음", 120, Get(Sum(dirGap, envGap.Base).Active, "a.exe"));
+
+            // 4) ErrorLog: [recover]는 Count를 올리지 않고, 실제 오류만 Count 증가
+            string dirErr = NewDir();
+            ErrorLog.Init(dirErr);
+            int beforeCount = ErrorLog.Count;
+            ErrorLog.Write("recover", new Exception("info recover"));
+            True("recover 기록은 오류 수 미증가", ErrorLog.Count == beforeCount);
+            ErrorLog.Write("selftest-err", new Exception("real error"));
+            True("실제 오류는 오류 수 증가", ErrorLog.Count == beforeCount + 1);
+
+            // 5) TimelineControl.FillRounded 좁은/빈 사각형 방어 & 잔류 downAt 유령 드래그 차단
+            bool arcThrew = false;
+            using (var bmp = new System.Drawing.Bitmap(20, 20))
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            using (var b = new System.Drawing.SolidBrush(System.Drawing.Color.Blue))
+            {
+                try
+                {
+                    Ui.TimelineControl.FillRounded(g, b, new System.Drawing.RectangleF(0, 0, 0, 10), 4);
+                    Ui.TimelineControl.FillRounded(g, b, new System.Drawing.RectangleF(0, 0, 2, 2), 10);
+                    Ui.TimelineControl.FillRounded(g, b, new System.Drawing.RectangleF(0, 0, 10, 10), 0);
+                }
+                catch { arcThrew = true; }
+            }
+            True("FillRounded 좁은·빈·반지름0 사각형 예외 없음", !arcThrew);
+
+            using (var tl = new TestTimeline { Width = 400 })
+            {
+                var day = new DateTime(2026, 12, 1);
+                tl.SetData(day, new List<RawSeg> { new RawSeg { Kind = 'A', AppId = "a.exe", Start = day.AddHours(9), End = day.AddHours(12) } }, k => k);
+                // 1) 바 위 한 번 클릭(downAt 저장 후 up) → 2) 바깥에서 좌클릭 유지 상태로 진입(Down 없이 Move+Up)
+                tl.Down(100, 20); tl.Up(100, 20);
+                tl.MoveLeft(250, 20); tl.Up(250, 20);
+                True("이전 클릭 좌표 잔류로 인한 유령 드래그 확대 없음", !tl.CanUndo);
+
+                // 3) 드래그 도중 캡처 상실 시 드래그 취소
+                tl.Down(100, 20); tl.MoveLeft(250, 20); tl.LoseCapture(); tl.Up(250, 20);
+                True("캡처 상실 시 드래그 취소", !tl.CanUndo);
+
+                // 4) 정상 바 드래그는 확대 동작 (위 두 검증이 공허하지 않음을 확인)
+                tl.Down(100, 20); tl.MoveLeft(250, 20); tl.Up(250, 20);
+                True("정상 바 드래그 확대 동작", tl.CanUndo);
+            }
+        }
+
+        sealed class TestTimeline : Ui.TimelineControl
+        {
+            public void Down(int x, int y) { OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
+            public void MoveLeft(int x, int y) { OnMouseMove(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 0, x, y, 0)); }
+            public void Up(int x, int y) { OnMouseUp(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
+            public void LoseCapture() { OnMouseCaptureChanged(EventArgs.Empty); }
+        }
     }
 }
