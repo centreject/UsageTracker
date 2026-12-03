@@ -468,11 +468,99 @@ namespace UsageTracker
             }
         }
 
+        static void T58_TimelineZoomUndoHome()
+        {
+            var day = new DateTime(2026, 12, 1);
+            var segs = new List<RawSeg>
+            {
+                new RawSeg { Kind = 'A', AppId = "a.exe", Start = day.AddHours(9).AddMinutes(10), End = day.AddHours(17).AddMinutes(50) }
+            };
+
+            // 1) 휠 확대 단독 및 휠 확대 → 구간 확대 → 되돌리기 반복 시 홈 복귀
+            var st = new Ui.TimelineViewState();
+            st.SetData(day, segs);
+            st.ZoomAround(day.AddHours(12), 0.7);
+            st.ZoomAround(day.AddHours(12), 0.7);   // 연속 휠은 스택을 도배하지 않음
+            True("휠 확대 시 홈이 스택에 1회 기록됨", st.UserZoomed && st.CanUndo);
+            True("휠 확대 후 되돌리기 1회로 홈 복귀", st.Undo() && !st.UserZoomed && !st.CanUndo && st.ViewStart == st.HomeStart && st.ViewEnd == st.HomeEnd);
+
+            st.ZoomAround(day.AddHours(12), 0.7);
+            var afterWheelStart = st.ViewStart;
+            var afterWheelEnd = st.ViewEnd;
+            True("휠 확대 뒤 구간 확대 적용", st.ZoomTo(day.AddHours(11), day.AddHours(13)));
+            True("첫 되돌리기로 휠 확대 상태 복귀", st.Undo() && st.UserZoomed && st.ViewStart == afterWheelStart && st.ViewEnd == afterWheelEnd && st.CanUndo);
+            True("둘째 되돌리기로 처음 상태(홈) 복귀", st.Undo() && !st.UserZoomed && !st.CanUndo && st.ViewStart == st.HomeStart && st.ViewEnd == st.HomeEnd);
+
+            // 2) 휠 확대 중 정시 경계를 넘겨 HomeEnd가 확장돼도 되돌리기로 새 홈 복귀
+            st.ZoomAround(day.AddHours(12), 0.7);
+            var segsLater = new List<RawSeg>(segs)
+            {
+                new RawSeg { Kind = 'A', AppId = "a.exe", Start = day.AddHours(18).AddMinutes(5), End = day.AddHours(18).AddMinutes(20) }
+            };
+            st.SetData(day, segsLater);
+            True("휠 확대 중 정시 경계 후 되돌리기로 확장된 홈 복원",
+                st.Undo() && !st.UserZoomed && !st.CanUndo && st.ViewEnd == day.AddHours(19));
+
+            // 3) 범위 변화 없는 휠 축소(빈 날 24시간)는 확대·스택 변화 없음
+            var emptySt = new Ui.TimelineViewState();
+            emptySt.SetData(day, new List<RawSeg>());
+            emptySt.ZoomAround(day.AddHours(12), 1 / 0.7);
+            True("변화 없는 휠 축소는 확대·되돌리기 스택 미변경", !emptySt.UserZoomed && !emptySt.CanUndo);
+
+            // 4) 연속 확대 25회(스택 상한 20 초과) 뒤 끝까지 되돌려도 반드시 홈 복귀
+            st.SetData(day, segs);
+            for (int i = 0; i < 25; i++)
+                st.ZoomTo(day.AddHours(9).AddMinutes(i * 5), day.AddHours(17).AddMinutes(-i * 5));
+            int steps = 0;
+            while (st.Undo()) steps++;
+            True("25회 연속 확대 후 되돌리기 20회로 홈 복귀",
+                steps == 20 && !st.UserZoomed && !st.CanUndo && st.ViewStart == st.HomeStart && st.ViewEnd == st.HomeEnd);
+
+            // 5) 확대 ↔ 전체 보기(ResetView) 반복 뒤 끝까지 되돌려도 홈에서 종료(확대에 갇히지 않음)
+            var stReset = new Ui.TimelineViewState();
+            stReset.SetData(day, segs);
+            for (int i = 0; i < 10; i++)
+            {
+                stReset.ZoomTo(day.AddHours(10).AddMinutes(i * 3), day.AddHours(12).AddMinutes(i * 3));
+                stReset.ResetView();
+            }
+            stReset.ZoomTo(day.AddHours(11), day.AddHours(13));   // 21번째 푸시로 바닥 홈이 밀려나던 경계
+            int resetUndoSteps = 0;
+            int homeSteps = 0;
+            bool prevHome = !stReset.UserZoomed;
+            bool dupHome = false;
+            while (stReset.Undo())
+            {
+                resetUndoSteps++;
+                bool nowHome = !stReset.UserZoomed;
+                if (nowHome) homeSteps++;
+                if (prevHome && nowHome) dupHome = true;
+                prevHome = nowHome;
+            }
+            True("확대↔전체보기 21회 경계 후 되돌리기 끝까지 수행 시 홈 종료 및 중복 홈 없음",
+                resetUndoSteps > 0 && homeSteps > 0 && !dupHome && !stReset.UserZoomed && !stReset.CanUndo
+                && stReset.ViewStart == stReset.HomeStart && stReset.ViewEnd == stReset.HomeEnd);
+
+            // 6) TimelineControl 휠 확대 시 UndoChanged 이벤트가 발화해 되돌리기 버튼이 활성화됨
+            using (var tl = new TestTimeline { Width = 400 })
+            {
+                int undoEvents = 0;
+                tl.UndoChanged += () => undoEvents++;
+                tl.SetData(day, segs, k => k);
+                tl.Wheel(200, 20, 120);
+                True("휠 첫 확대 시 UndoChanged 1회 발화 및 CanUndo 활성", undoEvents == 1 && tl.CanUndo);
+                tl.Wheel(200, 20, 120);
+                True("연속 휠 확대는 UndoChanged 추가 발화 없음", undoEvents == 1 && tl.CanUndo);
+                True("컨트롤 Undo로 홈 복귀 및 UndoChanged 발화", tl.Undo() && undoEvents == 2 && !tl.CanUndo);
+            }
+        }
+
         sealed class TestTimeline : Ui.TimelineControl
         {
             public void Down(int x, int y) { OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
             public void MoveLeft(int x, int y) { OnMouseMove(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 0, x, y, 0)); }
             public void Up(int x, int y) { OnMouseUp(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
+            public void Wheel(int x, int y, int delta) { OnMouseWheel(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.None, 0, x, y, delta)); }
             public void LoseCapture() { OnMouseCaptureChanged(EventArgs.Empty); }
         }
     }

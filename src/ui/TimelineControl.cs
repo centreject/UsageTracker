@@ -301,7 +301,7 @@ namespace UsageTracker.Ui
             }
             else
             {
-                view.ZoomAround(TimeAt(e.X), e.Delta > 0 ? 0.7 : 1 / 0.7);
+                if (view.ZoomAround(TimeAt(e.X), e.Delta > 0 ? 0.7 : 1 / 0.7)) OnUndoChanged();
             }
             lastTip = null; tip.Hide(this);
             Invalidate();
