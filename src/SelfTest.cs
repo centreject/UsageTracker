@@ -110,6 +110,7 @@ namespace UsageTracker
                 { "T55 앱 통계 1회 집계·비일 타임라인 생략·프로세스 스냅숏 폴백", T55_PerfStatsAndSnapshot },
                 { "T56 과거 달 미복구 O 상한·시각변경 공백·타임라인 상태·기간/색·목록 행 높이", T56_AuditRegressions },
                 { "T57 파일별 복구 상한·64비트 IPC·월말 저장 분할·복구 오류수·타임라인 드래그/모서리", T57_RecoverIpcFlushErrorAndTimeline },
+                { "T58 타임라인 휠 확대·20단계 초과 반복 후 되돌리기 홈 복귀", T58_TimelineZoomUndoHome },
             };
             foreach (var kv in tests)
             {
