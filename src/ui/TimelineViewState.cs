@@ -79,6 +79,12 @@ namespace UsageTracker.Ui
             Normalize(at.AddSeconds((ViewStart - at).TotalSeconds * factor),
                 at.AddSeconds((ViewEnd - at).TotalSeconds * factor), out nf, out nt);
             if (nf == ViewStart && nt == ViewEnd) return false;
+            if (nf == HomeStart && nt == HomeEnd)
+            {
+                FitToData();
+                if (undo.Count > 0 && undo[undo.Count - 1].WasHome) { undo.RemoveAt(undo.Count - 1); return true; }
+                return false;
+            }
             bool pushed = false;
             if (!UserZoomed) { PushUndo(); pushed = true; }
             ViewStart = nf; ViewEnd = nt; UserZoomed = true;

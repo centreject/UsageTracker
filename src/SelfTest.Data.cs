@@ -501,11 +501,16 @@ namespace UsageTracker
             True("휠 확대 중 정시 경계 후 되돌리기로 확장된 홈 복원",
                 st.Undo() && !st.UserZoomed && !st.CanUndo && st.ViewEnd == day.AddHours(19));
 
-            // 3) 범위 변화 없는 휠 축소(빈 날 24시간)는 확대·스택 변화 없음
+            // 3) 범위 변화 없는 휠 축소(빈 날 24시간) 및 24시간 홈에서 휠 확대→축소 복귀 시 홈 상태 정리
             var emptySt = new Ui.TimelineViewState();
             emptySt.SetData(day, new List<RawSeg>());
             emptySt.ZoomAround(day.AddHours(12), 1 / 0.7);
             True("변화 없는 휠 축소는 확대·되돌리기 스택 미변경", !emptySt.UserZoomed && !emptySt.CanUndo);
+            emptySt.ZoomAround(day.AddHours(12), 0.7);
+            True("24시간 홈에서 휠 확대 시 확대·되돌리기 활성", emptySt.UserZoomed && emptySt.CanUndo);
+            emptySt.ZoomAround(day.AddHours(12), 1 / 0.7);
+            True("24시간 홈으로 휠 축소 복귀 시 UserZoomed·무의미한 홈 스택 정리",
+                !emptySt.UserZoomed && !emptySt.CanUndo && emptySt.ViewStart == emptySt.HomeStart && emptySt.ViewEnd == emptySt.HomeEnd);
 
             // 4) 연속 확대 25회(스택 상한 20 초과) 뒤 끝까지 되돌려도 반드시 홈 복귀
             st.SetData(day, segs);
