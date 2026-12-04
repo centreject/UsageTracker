@@ -42,6 +42,7 @@ namespace UsageTracker.Ui
         const string HiddenKey = "::hidden";
         sealed class AppStatCache { public double All, Recent; public DateTime? Last; }
         readonly Dictionary<string, AppStatCache> appStatCache = new Dictionary<string, AppStatCache>(StringComparer.OrdinalIgnoreCase);
+        bool flushedForView;
         Dictionary<string, double> hiddenActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         List<string> hiddenInPeriod = new List<string>();
         int appCount;
@@ -88,6 +89,7 @@ namespace UsageTracker.Ui
             // 지금이 들어 있는 기간을 볼 때만 기록 모드에 저장을 요청한다 (방금 쓴 시간까지 보이게).
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
+            flushedForView = to > now && recorderAlive;
             appStatCache.Clear();
             catalog = new AppCatalog(dataDir);
             colorIndex.Sync(catalog);

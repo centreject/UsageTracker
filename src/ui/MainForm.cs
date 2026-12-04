@@ -109,6 +109,7 @@ namespace UsageTracker.Ui
             Themer.Apply(this, theme);
             refreshTimer.Tick += (s, e) =>
             {
+                if (inDialog || uninstalled) return;
                 // 연 채로 자정이 지나면: "오늘"을 보고 있었다면 새 오늘로 넘어간다
                 if (DateTime.Today != todaySeen)
                 {

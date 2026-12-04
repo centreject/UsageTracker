@@ -98,7 +98,7 @@ namespace UsageTracker.Ui
             {
                 try
                 {
-                    Process.Start(Application.ExecutablePath, "--ui --update-check --manual" + (devMode ? " \"--data=" + dataDir + "\"" : ""));
+                    Process.Start(Application.ExecutablePath, "--ui --update-check --manual" + (devMode ? " " + Program.QuoteArg("--data=" + dataDir) : ""));
                 }
                 catch (Exception ex) { MessageBox.Show(this, "업데이트 확인을 시작하지 못했습니다: " + ex.Message, "업데이트"); }
             };
@@ -121,7 +121,9 @@ namespace UsageTracker.Ui
             }
             var catalog = new AppCatalog(dataDir);
             excludeList.Width = UiScale.Px(this, 300);
-            excludeList.Height = Math.Min(6, excluded.Count) * excludeList.ItemHeight + UiScale.Px(this, 6);
+            // 핸들·부모 추가 전에는 ListBox.ItemHeight가 13px 고정이라 고DPI에서 항목이 잘린다: 현재 창 글꼴 높이로 계산
+            int rowH = Math.Max(excludeList.ItemHeight, TextRenderer.MeasureText("가A", Font).Height + UiScale.Px(this, 2));
+            excludeList.Height = Math.Min(6, excluded.Count) * rowH + UiScale.Px(this, 6);
             foreach (var id in excluded) excludeList.Items.Add(new ExcludeItem { Id = id, Name = catalog.DisplayName(id) });
             excludeList.BackColor = theme.Dark ? theme.Panel : Color.White;
             excludeList.ForeColor = theme.Text;
@@ -143,7 +145,7 @@ namespace UsageTracker.Ui
         {
             root.Controls.Add(Header("데이터", bold));
             var folder = new LinkLabel { Text = dataDir, AutoSize = true, MaximumSize = new Size(UiScale.Px(this, 420), 0), Margin = new Padding(0, 0, 0, 4) };
-            folder.LinkClicked += (s, e) => { try { Process.Start("explorer.exe", "\"" + dataDir + "\""); } catch { } };
+            folder.LinkClicked += (s, e) => { try { Process.Start("explorer.exe", Program.QuoteArg(dataDir)); } catch { } };
             root.Controls.Add(folder);
             root.Controls.Add(Note("기록은 이 PC에만 저장되고, 네트워크로 보내지 않습니다. 창 제목은 저장하지 않습니다. (업데이트 확인 때만 GitHub에서 버전 정보를 받습니다.)"));
 

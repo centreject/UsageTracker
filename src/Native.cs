@@ -35,7 +35,9 @@ namespace UsageTracker
         public const int PBT_APMRESUMESUSPEND = 0x7;
         public const int PBT_APMRESUMEAUTOMATIC = 0x12;
         public const int PBT_POWERSETTINGCHANGE = 0x8013;
-        /// <summary>GUID_CONSOLE_DISPLAY_STATE: 콘솔 화면 상태 (0 꺼짐, 1 켜짐, 2 어둡게).</summary>
+        /// <summary>GUID_SESSION_DISPLAY_STATUS: 현재 세션 화면 상태 (0 꺼짐, 1 켜짐, 2 어둡게 — 원격 데스크톱 포함).</summary>
+        public static readonly Guid GUID_SESSION_DISPLAY_STATUS = new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5");
+        /// <summary>GUID_CONSOLE_DISPLAY_STATE: 콘솔 화면 상태 폴백 (0 꺼짐, 1 켜짐, 2 어둡게).</summary>
         public static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
 
         [DllImport("user32.dll")] public static extern IntPtr RegisterPowerSettingNotification(IntPtr recipient, ref Guid setting, int flags);

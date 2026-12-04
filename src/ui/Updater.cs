@@ -42,11 +42,14 @@ namespace UsageTracker.Ui
             if (!manual && !settings.UpdateCheck) return 0;
             var state = UpdateState.Load(dataDir);
             DateTime now = DateTime.Now;
-            if (!manual && state.LastCheck != DateTime.MinValue && now < state.NextCheck) return 0;
+            if (!manual && state.NextCheck != DateTime.MinValue && now < state.NextCheck) return 0;
 
-            // 실패해도 매번 다시 시도하지 않게 먼저 적어 둔다 (실패하면 하루 뒤 다시)
-            state.LastCheck = now - (UpdateState.Interval - UpdateState.RetryAfterFailure);
-            state.Save();
+            // 실패해도 매번 다시 시도하지 않게 재시도 시각만 따로 기록한다 (실패 시 LastCheck는 건드리지 않음)
+            if (!manual)
+            {
+                state.RetryAfter = now + UpdateState.RetryAfterFailure;
+                state.Save();
+            }
 
             Version current = CurrentVersion();
             List<Release> releases;
@@ -58,6 +61,7 @@ namespace UsageTracker.Ui
                 return 0;
             }
             state.LastCheck = now;
+            state.RetryAfter = DateTime.MinValue;
             state.Save();
 
             var latest = Pick(releases, current);
@@ -345,7 +349,7 @@ namespace UsageTracker.Ui
 
         static void StartRecorder(string exe, string dataDir, bool devMode)
         {
-            Process.Start(new ProcessStartInfo(exe, devMode ? "\"--data=" + dataDir + "\"" : "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            Process.Start(new ProcessStartInfo(exe, devMode ? Program.QuoteArg("--data=" + dataDir) : "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
         }
 
         static string Sha256(string file)
