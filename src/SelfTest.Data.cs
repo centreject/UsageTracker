@@ -560,6 +560,125 @@ namespace UsageTracker
             }
         }
 
+        static void T59_HighAuditRegressions()
+        {
+            var u = AtomicFile.Utf8NoBom;
+
+            // 1) UsageReader.Read: 연 보기(1-11월) 및 월 경계 주 보기에서도 현재 열린 구간(O)을 now까지 연장하고 미래 달 무시
+            string dir1 = NewDir();
+            File.WriteAllText(SessionFormat.FileFor(dir1, new DateTime(2026, 6, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-06-15 11:50:00\ta.exe\r\n" +
+                "F\t2026-06-15 11:55:00\r\n", u);
+            File.WriteAllText(SessionFormat.FileFor(dir1, new DateTime(2026, 8, 1)),
+                "V\t1\r\n" +
+                "A\t2026-08-01 10:00:00\t2026-08-01 11:00:00\tfuture.exe\r\n" +
+                "F\t2026-08-01 11:00:00\r\n", u);
+            var juneNow = new DateTime(2026, 6, 15, 12, 0, 0);
+            var yrSegs = UsageReader.Read(dir1, new DateTime(2026, 1, 1), new DateTime(2027, 1, 1), juneNow, true);
+            var yrSum = UsageReader.Summarize(yrSegs, id => id, new DateTime(2026, 1, 1), new DateTime(2027, 1, 1), false);
+            Near("연 보기(6월) 현재 열린 구간은 now까지 10분 연장", 600, Get(yrSum.Active, "a.exe"));
+            Near("연 보기 미래 달 파일 무시", 0, Get(yrSum.Active, "future.exe"));
+
+            string dirWeek = NewDir();
+            File.WriteAllText(SessionFormat.FileFor(dirWeek, new DateTime(2026, 6, 1)),
+                "V\t1\r\n" +
+                "O\tA\t2026-06-29 11:50:00\ta.exe\r\n" +
+                "F\t2026-06-29 11:55:00\r\n", u);
+            var wkNow = new DateTime(2026, 6, 29, 12, 0, 0);
+            var wkSegs = UsageReader.Read(dirWeek, new DateTime(2026, 6, 29), new DateTime(2026, 7, 6), wkNow, true);
+            var wkSum = UsageReader.Summarize(wkSegs, id => id, new DateTime(2026, 6, 29), new DateTime(2026, 7, 6), false);
+            Near("월 경계 주 보기 현재 열린 구간도 now까지 10분 연장", 600, Get(wkSum.Active, "a.exe"));
+
+            // 2) DST 회귀·시계 되돌림 후 파일 순서 F 적용 및 잘못된 종류 O 무한 복구 차단
+            string dir2 = NewDir();
+            File.WriteAllText(SessionFormat.FileFor(dir2, new DateTime(2026, 11, 1)),
+                "V\t1\r\n" +
+                "F\t2026-11-01 01:55:00\r\n" +
+                "O\tA\t2026-11-01 01:00:00\ta.exe\r\n" +
+                "O\tX\t2026-11-01 01:00:00\tbad.exe\r\n" +
+                "F\t2026-11-01 01:05:00\r\n", u);
+            var dstNow = new DateTime(2026, 11, 1, 1, 10, 0);
+            var dstSegs = UsageReader.Read(dir2, new DateTime(2026, 11, 1), new DateTime(2026, 11, 2), dstNow, false);
+            var dstSum = UsageReader.Summarize(dstSegs, id => id, new DateTime(2026, 11, 1), new DateTime(2026, 11, 2), false);
+            Near("DST 회귀 전 큰 F를 무시하고 O 뒤의 F(5분)만 인정", 300, Get(dstSum.Active, "a.exe"));
+            var sw2 = new SessionWriter(dir2);
+            True("잘못된 종류 O 무시 및 유효 O 1건만 복구", sw2.Recover(dstNow) == 1);
+            True("복구 재실행 시 무한 복구 없음", sw2.Recover(dstNow) == 0);
+            var dstAfter = Sum(dir2, new DateTime(2026, 11, 1));
+            Near("복구 후에도 DST 회귀 유령 시간 없이 5분만 기록", 300, Get(dstAfter.Active, "a.exe"));
+
+            string dirClock = NewDir();
+            File.WriteAllText(SessionFormat.FileFor(dirClock, new DateTime(2026, 12, 1)),
+                "V\t1\r\n" +
+                "F\t2026-12-20 15:02:00\r\n" +
+                "O\tA\t2026-12-01 09:00:00\ta.exe\r\n" +
+                "F\t2026-12-01 09:05:00\r\n", u);
+            var swClock = new SessionWriter(dirClock);
+            True("시계 되돌림 뒤 복구 1건", swClock.Recover(new DateTime(2026, 12, 1, 9, 10, 0)) == 1);
+            Near("시계 되돌림 전 미래 F로 19일 유령 기록이 생기지 않음", 300, Get(Sum(dirClock, new DateTime(2026, 12, 1)).Active, "a.exe"));
+
+            // 3) 모던 스탠바이 복귀 직후 사용 시간 보존 및 절전 알림 누락 뒤 비-Tick 이벤트 공백 절단
+            var envMs = NewEnv(); string dirMs = NewDir();
+            var tMs = NewTracker(envMs, dirMs);
+            envMs.At(60); tMs.Tick();
+            tMs.SetDisplayOff(true);
+            envMs.At(36060); tMs.SetDisplayOff(false);   // 10시간 모던 스탠바이 후 복귀
+            envMs.At(36090); tMs.Tick();                 // 복귀 30초 뒤 첫 Tick: 복귀 후 구간을 지우면 안 됨
+            envMs.At(36120); tMs.Shutdown();
+            var sMs = Sum(dirMs, envMs.Base);
+            Near("모던 스탠바이 복귀 후 60초가 통째로 보존됨(이전 60초+복귀 60초)", 120, Get(sMs.Active, "a.exe"));
+            Near("모던 스탠바이 10시간 PC 켜짐 공백 절단(120초+복귀 60초)", 180, sMs.PcOn);
+
+            var envGap = NewEnv(); string dirGap = NewDir();
+            var tGap = NewTracker(envGap, dirGap);
+            envGap.At(60); tGap.Tick();
+            envGap.At(7260); envGap.Fg = "b.exe"; tGap.OnForeground((IntPtr)2);   // Tick 전 창 전환
+            envGap.At(7320); tGap.Shutdown();
+            var sGap = Sum(dirGap, envGap.Base);
+            Near("절전 알림 누락 후 Tick 전 창 전환 시에도 공백 절단(120초)", 120, Get(sGap.Active, "a.exe"));
+            Near("전환 후 b.exe 정상 기록(60초)", 60, Get(sGap.Active, "b.exe"));
+
+            // 4) 일시정지 중 앱 판별(appinfo 누수) 차단 및 보조 모니터 watchApp 누수 차단
+            var envP = NewEnv(); string dirP = NewDir();
+            envP.Fg = "a.exe";
+            var tP = NewTracker(envP, dirP);
+            envP.At(60); tP.Tick();
+            tP.SetPause(15);
+            envP.Fg = "secret.exe"; tP.OnForeground((IntPtr)2);
+            envP.Audio.Add("v.exe"); envP.Watched = "v.exe";
+            TicksTo(envP, tP, 480);   // 일시정지 중 무입력 420초 → 자리 비움 진입, watchApp은 설정되지 않아야 함
+            True("일시정지 중 무입력으로 자리 비움 진입(watchApp 미설정)", tP.IsIdle);
+            envP.Audio.Clear(); envP.Watched = null; envP.Fg = "a.exe";
+            envP.At(500); tP.IdlePoll();
+            tP.SetPause(0);
+            envP.At(560); tP.Shutdown();
+            var sP = Sum(dirP, envP.Base);
+            Near("일시정지 중 연 secret.exe 기록 없음", 0, Get(sP.Active, "secret.exe"));
+            Near("일시정지 중 보조 모니터 v.exe 재개 후 누수 없음", 0, Get(sP.Active, "v.exe"));
+
+            // 5) --data= 경로 정규화·끝 역슬래시 인자 따옴표 이스케이프
+            True("끝 역슬래시 정규화", Program.NormalizeDataDir(@"C:\temp\ut\") == @"C:\temp\ut");
+            True("드라이브 루트 유지", Program.NormalizeDataDir(@"C:\") == @"C:\");
+            True("드라이브 루트 인자 따옴표 이스케이프", Program.QuoteArg(@"--data=C:\") == "\"--data=C:\\\\\"");
+            True("끝 역슬래시 인자 따옴표 이스케이프", Program.QuoteArg(@"--data=C:\ut\") == "\"--data=C:\\ut\\\\\"");
+            True("일반 경로 인자 따옴표", Program.QuoteArg(@"--data=C:\ut") == "\"--data=C:\\ut\"");
+
+            // 6) UpdateState: 실패 재시도 시각(RetryAfter)이 LastCheck를 오염시키지 않음
+            string dirUpd = NewDir();
+            var st1 = UpdateState.Load(dirUpd);
+            var t0 = new DateTime(2026, 12, 1, 10, 0, 0);
+            st1.RetryAfter = t0.AddDays(1);
+            st1.Save();
+            var st2 = UpdateState.Load(dirUpd);
+            True("실패 재시도 저장 시 LastCheck는 미기록(MinValue) 유지", st2.LastCheck == DateTime.MinValue);
+            True("NextCheck는 RetryAfter 반영", st2.NextCheck == t0.AddDays(1));
+            st2.LastCheck = t0;
+            st2.Save();
+            var st3 = UpdateState.Load(dirUpd);
+            True("정상 LastCheck가 있으면 7일 주기 우선", st3.NextCheck == t0.AddDays(7));
+        }
+
         sealed class TestTimeline : Ui.TimelineControl
         {
             public void Down(int x, int y) { OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }

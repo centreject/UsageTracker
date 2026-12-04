@@ -38,8 +38,8 @@ namespace UsageTracker
         /// <summary>끝난 구간 줄: 종류(A·R·P·U), 시작, 끝, 앱ID.</summary>
         public static bool IsClosed(string[] p) { return p.Length == 4 && p[0].Length == 1 && ClosedKinds.IndexOf(p[0][0]) >= 0; }
 
-        /// <summary>열림 표시 줄: O, 종류, 시작, 앱ID.</summary>
-        public static bool IsOpen(string[] p) { return p.Length == 4 && p[0] == OpenTag && p[1].Length == 1; }
+        /// <summary>열림 표시 줄: O, 종류(A·R·P·U), 시작, 앱ID.</summary>
+        public static bool IsOpen(string[] p) { return p.Length == 4 && p[0] == OpenTag && p[1].Length == 1 && ClosedKinds.IndexOf(p[1][0]) >= 0; }
 
         /// <summary>저장 시점 줄: F, 시각.</summary>
         public static bool IsFlush(string[] p) { return p.Length == 2 && p[0] == FlushTag; }

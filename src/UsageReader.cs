@@ -48,17 +48,16 @@ namespace UsageTracker
         public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null, char kindFilter = '\0')
         {
             var result = new List<RawSeg>();
+            if (to <= from) return result;
             var open = new Dictionary<string, OpenSeg>(StringComparer.Ordinal);
             bool sawNowMonth = false;
 
             // 비정상 종료 구간은 다음 달 파일에서 닫힐 수 있으므로 한 달 앞부터 읽는다
             var month = new DateTime(from.Year, from.Month, 1).AddMonths(-1);
-            var lastMonth = new DateTime(to.AddTicks(-1).Year, to.AddTicks(-1).Month, 1);
-            // 열린 구간(O)의 짝은 보통 같은 달이나 다음 달에 있으므로 한 달 뒤까지만 더 읽는다
             var nowMonth = new DateTime(now.Year, now.Month, 1);
-            var nextMonth = lastMonth.AddMonths(1);
-            if (nextMonth > nowMonth) nextMonth = nowMonth;
-            if (nextMonth > lastMonth) lastMonth = nextMonth;
+            // 열린 구간(O)의 짝은 다음 달 파일에 있을 수 있으므로 한 달 뒤까지 읽되, 현재 달(nowMonth)은 넘기지 않는다
+            var lastMonth = new DateTime(to.AddTicks(-1).Year, to.AddTicks(-1).Month, 1).AddMonths(1);
+            if (lastMonth > nowMonth) lastMonth = nowMonth;
             var openStarts = new HashSet<long>();
             for (; month <= lastMonth; month = month.AddMonths(1))
             {
@@ -71,7 +70,7 @@ namespace UsageTracker
                     if (keep != null && !keep(r.App)) continue;
                     if (r.Open)
                     {
-                        open[OpenKey(r.Kind, r.Start, r.App)] = new OpenSeg { Kind = r.Kind, AppId = r.App, Start = r.Start, FileMonth = month, FileFlush = pf.LastFlush };
+                        open[OpenKey(r.Kind, r.Start, r.App)] = new OpenSeg { Kind = r.Kind, AppId = r.App, Start = r.Start, FileMonth = month, FileFlush = r.End };
                         openStarts.Add(r.Start.Ticks);
                         continue;
                     }
@@ -82,13 +81,13 @@ namespace UsageTracker
             }
 
             // 과거 달의 미복구 O가 다음 달 lastFlush나 현재(now)까지 이어져 유령 시간이 생기지 않게,
-            // 현재 달(또는 새 달 파일이 아직 없을 때의 전달) O만 now까지 연장하고 이전 달 O는 해당 파일의 LastFlush로 자른다.
+            // 현재 달(또는 새 달 파일이 아직 없을 때의 전달) O만 now까지 연장하고 이전 달 O는 해당 O 뒤의 마지막 F로 자른다.
             bool reachesNow = lastMonth == nowMonth;
             DateTime prevMonth = nowMonth.AddMonths(-1);
             foreach (var o in open.Values)
             {
                 bool isCurrent = o.FileMonth == nowMonth || (o.FileMonth == prevMonth && !sawNowMonth);
-                DateTime openEnd = (recorderAlive && reachesNow && isCurrent) ? now : o.FileFlush;
+                DateTime openEnd = (recorderAlive && reachesNow && isCurrent) ? now : (o.FileFlush > now ? now : o.FileFlush);
                 if (openEnd <= o.Start) continue;
                 // 열린 구간은 자정 분할 전이므로 날짜별로 나눈다
                 DateTime a = o.Start;
@@ -144,16 +143,31 @@ namespace UsageTracker
             if (cache.TryGetValue(path, out pf) && pf.Length == fi.Length && pf.WriteTime == fi.LastWriteTimeUtc) return pf;
 
             pf = new ParsedFile { Length = fi.Length, WriteTime = fi.LastWriteTimeUtc };
+            // 파일 순서대로 각 열린 구간(O) 뒤에 나온 마지막 F를 r.End에 기록 (DST 회귀·시계 되돌림 전의 큰 F와 섞이지 않게)
+            var openInFile = new Dictionary<string, Rec>(StringComparer.Ordinal);
             foreach (var line in AtomicFile.ReadLinesShared(path))
             {
                 var p = line.Split('\t');
                 DateTime s, e;
                 if (SessionFormat.IsClosed(p) && SessionFormat.TryParseTime(p[1], out s) && SessionFormat.TryParseTime(p[2], out e))
-                    pf.Records.Add(new Rec { Kind = p[0][0], Start = s, End = e, App = Intern(p[3]) });
+                {
+                    var app = Intern(p[3]);
+                    pf.Records.Add(new Rec { Kind = p[0][0], Start = s, End = e, App = app });
+                    if (openInFile.Count > 0) openInFile.Remove(OpenKey(p[0][0], s, app));
+                }
                 else if (SessionFormat.IsOpen(p) && SessionFormat.TryParseTime(p[2], out s))
-                    pf.Records.Add(new Rec { Kind = p[1][0], Open = true, Start = s, App = Intern(p[3]) });
-                else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out s) && s > pf.LastFlush)
-                    pf.LastFlush = s;
+                {
+                    var app = Intern(p[3]);
+                    var rec = new Rec { Kind = p[1][0], Open = true, Start = s, End = DateTime.MinValue, App = app };
+                    pf.Records.Add(rec);
+                    openInFile[OpenKey(rec.Kind, s, app)] = rec;
+                }
+                else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out s))
+                {
+                    if (s > pf.LastFlush) pf.LastFlush = s;
+                    foreach (var o in openInFile.Values)
+                        if (s >= o.Start) o.End = s;
+                }
                 // 그 밖의 줄(버전, 쓰다 만 줄)은 무시
             }
             cache[path] = pf;

@@ -184,10 +184,10 @@ namespace UsageTracker.Ui
         {
             try
             {
-                string args = DevMode ? "\"--data=" + dataDir + "\"" : "";
+                string args = DevMode ? Program.QuoteArg("--data=" + dataDir) : "";
                 Process.Start(Application.ExecutablePath, args);
             }
-            catch (Exception ex) { MessageBox.Show(this, "기록 프로그램을 실행하지 못했습니다: " + ex.Message, WindowTitle); return; }
+            catch (Exception ex) { RunModal(() => MessageBox.Show(this, "기록 프로그램을 실행하지 못했습니다: " + ex.Message, WindowTitle)); return; }
             var t = new Timer { Interval = 1500 };
             FormClosedEventHandler onClosed = null;
             onClosed = (s, e) => { t.Stop(); t.Dispose(); };
@@ -226,10 +226,10 @@ namespace UsageTracker.Ui
 
         void FitNameColumn()
         {
-            if (list.Columns.Count < 4) return;
+            if (list.Columns.Count < 4 || list.ClientSize.Width <= 0) return;
             int others = list.Columns[1].Width + list.Columns[2].Width + list.Columns[3].Width;
-            int w = list.ClientSize.Width - others - 4;
-            if (w <= ScalePx(120)) return;
+            // 가로 스크롤바를 숨기므로 좁은 창에서도 이름 열을 최소 폭까지 줄여 오른쪽 열이 화면 밖으로 밀리지 않게 한다
+            int w = Math.Max(ScalePx(80), list.ClientSize.Width - others - 4);
             if (list.Columns[0].Width != w) list.Columns[0].Width = w;
             // 너비가 같아도 다시 알린다: 세로 스크롤바가 생긴 뒤 목록이 가로 스크롤바를 다시 계산하지 않아,
             // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다

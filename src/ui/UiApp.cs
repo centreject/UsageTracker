@@ -21,7 +21,7 @@ namespace UsageTracker.Ui
                 else if (a == "--favonly") favOnly = true;
                 else if (a.StartsWith("--search=")) search = a.Substring(9);
                 else if (a.StartsWith("--theme=")) Theme.Forced = a.Substring(8);
-                else if (a.StartsWith("--data=")) devMode = true;
+                else if (a.StartsWith("--data=") && a.Substring(7).Trim().Length > 0) devMode = true;
                 else if (a == "--update-check") updateCheck = true;
                 else if (a == "--manual") manual = true;
                 else if (a == "--yes") autoYes = true;   // 시험용: 팝업 없이 바로 업데이트 (시험 폴더 --data=와 함께일 때만)
