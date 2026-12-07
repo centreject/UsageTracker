@@ -58,8 +58,9 @@ Filename: "{app}\UsageTracker.exe"; Description: "사용 시간 기록 시작"; 
 Filename: "{app}\UsageTracker.exe"; Parameters: "--uninstall-cleanup"; Flags: runhidden waituntilterminated; RunOnceId: "UsageTrackerCleanup"
 
 [UninstallDelete]
-; 자동 업데이트가 남긴 이전 exe
+; 자동 업데이트가 남긴 이전 exe를 지운 뒤 비어 있으면 설치 폴더까지 정리
 Type: files; Name: "{app}\UsageTracker.exe*.old"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 const
@@ -125,5 +126,8 @@ begin
         SuppressibleMsgBox('일부 기록 데이터 파일을 지우지 못했습니다. 폴더를 직접 확인해 주십시오.' + #13#10 + dataDir,
           mbError, MB_OK, IDOK);
     end;
+    // 통계 창 경로 제거 등에서 짧은 핸들 해제 지연으로 빈 설치 폴더가 남았을 때 마지막으로 정리 (비어 있을 때만 삭제됨)
+    if DirExists(ExpandConstant('{app}')) then
+      RemoveDir(ExpandConstant('{app}'));
   end;
 end;

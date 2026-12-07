@@ -587,6 +587,7 @@ namespace UsageTracker
         {
             Flush();   // 버퍼에 있던 줄까지 파일에 쓴 뒤 지운다
             DataMaintenance.DeleteApps(writer.Dir, ids);
+            env.ForgetAudio(ids);
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
             if (lastActiveApp != null && set.Contains(lastActiveApp)) lastActiveApp = null;
             long ts = env.Ts(); DateTime now = env.Now();

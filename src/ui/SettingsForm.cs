@@ -21,6 +21,8 @@ namespace UsageTracker.Ui
         List<string> excluded = new List<string>();
         bool excludeChanged;
         readonly ListBox excludeList = new ListBox { SelectionMode = SelectionMode.MultiExtended, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };
+        Font boldFont;
+        Icon ownIcon;
 
         sealed class ExcludeItem
         {
@@ -46,21 +48,30 @@ namespace UsageTracker.Ui
             StartPosition = FormStartPosition.CenterScreen;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { ownIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = ownIcon; } catch { }
 
             var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(20, 16, 20, 16) };
-            var bold = new Font(Font, FontStyle.Bold);
-            FormClosed += (s, e) => bold.Dispose();
+            boldFont = new Font(Font, FontStyle.Bold);
 
-            BuildRecordSection(root, bold);
-            BuildUpdateSection(root, bold);
-            BuildExcludeSection(root, bold);
-            BuildDataSection(root, bold);
+            BuildRecordSection(root, boldFont);
+            BuildUpdateSection(root, boldFont);
+            BuildExcludeSection(root, boldFont);
+            BuildDataSection(root, boldFont);
             BuildButtons(root);
 
             Controls.Add(root);
             Themer.Apply(this, theme);
             Load += (s, e) => Themer.TitleBar(this, theme);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (boldFont != null) { boldFont.Dispose(); boldFont = null; }
+                if (ownIcon != null) { ownIcon.Dispose(); ownIcon = null; }
+            }
+            base.Dispose(disposing);
         }
 
         void BuildRecordSection(TableLayoutPanel root, Font bold)

@@ -149,7 +149,11 @@ namespace UsageTracker
                     p.WaitForExit(300);
                     break;
                 }
-                if (p.WaitForExit(200)) return;
+                if (p.WaitForExit(200))
+                {
+                    System.Threading.Thread.Sleep(150);   // 작업 폴더({app}) 핸들 해제 여유
+                    return;
+                }
             }
             if (!p.HasExited)
             {

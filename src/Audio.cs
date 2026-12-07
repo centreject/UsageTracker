@@ -142,6 +142,14 @@ namespace UsageTracker
 
         public AudioMemory(long windowTs) { this.windowTs = windowTs; }
 
+        public void Clear() { lastHeard.Clear(); }
+
+        public void Forget(IEnumerable<string> ids)
+        {
+            if (ids == null) return;
+            foreach (var id in ids) lastHeard.Remove(id);
+        }
+
         public HashSet<string> Update(IEnumerable<string> heardNow, long nowTs)
         {
             foreach (var id in heardNow) lastHeard[id] = nowTs;

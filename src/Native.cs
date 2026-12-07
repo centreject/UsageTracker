@@ -207,6 +207,9 @@ namespace UsageTracker
         [DllImport("kernel32.dll")] public static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 entry);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 entry);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool MoveFileEx(string existingFileName, string newFileName, uint flags);
+        public const uint MOVEFILE_REPLACE_EXISTING = 0x1;
         [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process);
 
         public static string ClassName(IntPtr hwnd)

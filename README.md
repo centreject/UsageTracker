@@ -63,4 +63,4 @@ PowerShell 실행 정책 때문에 `.ps1`이 차단되면 `powershell -Execution
 
 ## 버전 관리
 
-[유의적 버전](https://semver.org/lang/ko/)을 따르며, 현재 버전은 [VERSION](VERSION) 파일에 있다. 각 단계를 마칠 때 `v0.<단계>.0` 태그와 GitHub 릴리스를 만든다.
+[유의적 버전](https://semver.org/lang/ko/)을 따르며, 현재 버전은 [VERSION](VERSION) 파일에 있다. 1.0.0 전까지는 `0.<단계>.<수정>` 형식으로 태그와 GitHub 사전 릴리스를 만든다.

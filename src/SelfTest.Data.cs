@@ -724,6 +724,69 @@ namespace UsageTracker
             True("모달 대화상자가 열려 있어도 CloseProcessWindows로 모달·소유자 창 모두 종료", !timedOut && modalClosed && ownerClosed);
         }
 
+        static void T61_Pre100Polish()
+        {
+            // 1) AudioMemory: 삭제(Forget)·전체 초기화(Clear) 시 닫힌 소리 앱 기억 즉시 제거
+            var am = new AudioMemory(Clock.MsToTs(150 * 1000));
+            var s0 = am.Update(new[] { "a.exe", "b.exe" }, 0);
+            True("소리 기억 초기 등록", s0.Contains("a.exe") && s0.Contains("b.exe"));
+            am.Forget(new[] { "a.exe" });
+            var s1 = am.Update(new string[0], Clock.MsToTs(30 * 1000));
+            True("Forget한 앱은 제거되고 나머지 유지", !s1.Contains("a.exe") && s1.Contains("b.exe"));
+            am.Clear();
+            var s2 = am.Update(new string[0], Clock.MsToTs(31 * 1000));
+            True("Clear 후 소리 기억 비어 있음", s2.Count == 0);
+
+            // 2) AtomicFile.WriteAllText: 다른 핸들이 ReadLinesShared로 읽는 도중에도 MoveFileEx 교체 성공
+            string dir = NewDir();
+            string file = Path.Combine(dir, "concurrent.tsv");
+            AtomicFile.WriteAllText(file, "line1\r\nline2\r\n");
+            bool writeOk = false;
+            string firstLine = null, secondLine = null;
+            using (var en = AtomicFile.ReadLinesShared(file).GetEnumerator())
+            {
+                if (en.MoveNext()) firstLine = en.Current;
+                AtomicFile.WriteAllText(file, "replaced\r\n");
+                writeOk = true;
+                if (en.MoveNext()) secondLine = en.Current;
+            }
+            True("공유 읽기 도중 AtomicFile.WriteAllText 성공 및 기존 리더 정상 종료",
+                writeOk && firstLine == "line1" && secondLine == "line2");
+            var after = AtomicFile.ReadAllLinesShared(file);
+            True("교체 후 새 내용 반영", after.Count == 1 && after[0] == "replaced");
+
+            // 3) HourlyChart: SetBars 직후 OnMouseMove 없이 바로 클릭해도 막대 좌표로 클릭 인식
+            int clickedHour = -1;
+            using (var hc = new TestHourlyChart { Width = 300, Height = 120, BarsClickable = true })
+            {
+                hc.BarClicked += h => clickedHour = h;
+                var vals = new double[24];
+                vals[12] = 1800;
+                hc.SetData(vals, "test", System.Drawing.Color.SteelBlue);
+                hc.ClickAt(160, 60);
+            }
+            True("SetBars 직후 마우스 이동 없이 클릭해도 막대 인식", clickedHour >= 0 && clickedHour < 24);
+
+            // 4) PeriodCalc.FormatEdge: 시간 구분자가 '.'인 로캘(fi-FI)에서도 ':' 유지
+            var prevCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("fi-FI");
+                var t = new DateTime(2026, 12, 1, 9, 5, 0);
+                True("일 보기 FormatEdge 로캘 무관 HH:mm", Ui.PeriodCalc.FormatEdge(t, t.Date, true) == "09:05");
+                True("다일 보기 FormatEdge 로캘 무관 M월 d일 HH:mm", Ui.PeriodCalc.FormatEdge(t, t.Date, false) == "12월 1일 09:05");
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = prevCulture;
+            }
+        }
+
+        sealed class TestHourlyChart : Ui.HourlyChart
+        {
+            public void ClickAt(int x, int y) { OnMouseClick(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
+        }
+
         sealed class TestTimeline : Ui.TimelineControl
         {
             public void Down(int x, int y) { OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }

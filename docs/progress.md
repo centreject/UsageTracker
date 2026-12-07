@@ -1,6 +1,6 @@
 # 진행 상황 (작업 이어받기용)
 
-마지막 갱신: 2026-11-30 오후. 대화 맥락을 압축한 뒤에도 이 문서만 보고 이어서 진행할 수 있게 정리한다.
+마지막 갱신: 2026-12-07. 대화 맥락을 압축한 뒤에도 이 문서만 보고 이어서 진행할 수 있게 정리한다.
 
 ## 프로젝트 한눈에
 
@@ -14,8 +14,8 @@
 
 ## 현재 상태 (2026-12-07, v0.9.23 릴리스 후)
 
-- 최신 릴리스 **v0.9.23** (2026-12-07, 사전 릴리스, CI 통과, 서명·해시 확인함): PR #11(Antigravity, v0.9.22 검토) 병합 — 제거 정리에서 모달(소유된) 창부터 WM_CLOSE·창 없으면 강제 종료, 기록 프로그램을 먼저 끄고 등록 삭제, 설정 창 "제거..."는 제거 프로그램을 띄운 뒤 창을 닫음, DPI 이동 시 ratioColWidth 보존·열 수동 조정 뒤 FitNameColumn, iss 로캘 무관 소문자·종료 10초 초과 시 설치 중단·DelTree 실패 안내, package.ps1 릴리스 빌드 -NoTests(exe 295→221KB)·VERSION/ProductVersion 일치·.sig 자체 검증, CI 태그=VERSION·스크립트 구문/BOM·NoTests 가드 검사. 사용자 확인: 덮어 설치·통계 창→설정→제거(데이터 남김)·다시 설치 정상. **미해결(작음)**: 설정 창 경로로 제거하면 빈 `%LOCALAPPDATA%ProgramsUsageTracker` 폴더가 남음(탐색기로 열어 두지 않음, 앱 목록에서 제거한 0.9.22 시험 때는 지워짐) — 원인 미확인
-- v0.9.22 (2026-12-07, 사전 릴리스, CI 통과, 서명·해시 확인함): **설치 프로그램 추가** — Inno Setup 6(`installer/UsageTracker.iss`, AppId {8369FD7B-4D18-43DA-828B-40A7D6973883}, `src/InstallInfo.cs`와 같아야 함). 현재 사용자용 `%LOCALAPPDATA%ProgramsUsageTracker`(관리자 권한·폴더 선택 없음), 앱 목록 "사용 시간 기록 (UsageTracker)" 등록, 덮어 설치 전 기록 프로그램 WM_CLOSE, 설치 뒤 시작(통계 창은 안 염). 제거: `--uninstall-cleanup`(자동 시작·바로가기 삭제, 기록 프로그램·통계 창 종료) → 파일 삭제 → 데이터 삭제 여부 질문(기본 남김). 설치본 설정 창 "제거..."는 제거 프로그램 실행. 기록 프로그램 시작 때 앱 목록 DisplayVersion 맞춤(자체 업데이트는 여전히 서명 zip으로 exe 교체). 자체 시험 T60. 사용자가 실제 설치·앱 목록·제거(데이터 남김)·다시 설치 확인. 앱 목록 크기 약 4.4MB는 Inno 제거 프로그램(unins000.exe) 몫. 이 PC에 Inno Setup 6.7.3(사용자 범위, winget) 설치함, CI 이미지에는 기본 포함
+- 최신 릴리스 **v0.9.23** (2026-12-07, 사전 릴리스, CI 통과, 서명·해시 확인함): PR #11(Antigravity, v0.9.22 검토) 병합 — 제거 정리에서 모달(소유된) 창부터 WM_CLOSE·창 없으면 강제 종료, 기록 프로그램을 먼저 끄고 등록 삭제, 설정 창 "제거..."는 제거 프로그램을 띄운 뒤 창을 닫음, DPI 이동 시 ratioColWidth 보존·열 수동 조정 뒤 FitNameColumn, iss 로캘 무관 소문자·종료 10초 초과 시 설치 중단·DelTree 실패 안내, package.ps1 릴리스 빌드 -NoTests(exe 295→221KB)·VERSION/ProductVersion 일치·.sig 자체 검증, CI 태그=VERSION·스크립트 구문/BOM·NoTests 가드 검사. 사용자 확인: 덮어 설치·통계 창→설정→제거(데이터 남김)·다시 설치 정상. **미해결(작음)**: 설정 창 경로로 제거하면 빈 `%LOCALAPPDATA%\Programs\UsageTracker` 폴더가 남음(탐색기로 열어 두지 않음, 앱 목록에서 제거한 0.9.22 시험 때는 지워짐) — 원인 미확인
+- v0.9.22 (2026-12-07, 사전 릴리스, CI 통과, 서명·해시 확인함): **설치 프로그램 추가** — Inno Setup 6(`installer/UsageTracker.iss`, AppId {8369FD7B-4D18-43DA-828B-40A7D6973883}, `src/InstallInfo.cs`와 같아야 함). 현재 사용자용 `%LOCALAPPDATA%\Programs\UsageTracker`(관리자 권한·폴더 선택 없음), 앱 목록 "사용 시간 기록 (UsageTracker)" 등록, 덮어 설치 전 기록 프로그램 WM_CLOSE, 설치 뒤 시작(통계 창은 안 염). 제거: `--uninstall-cleanup`(자동 시작·바로가기 삭제, 기록 프로그램·통계 창 종료) → 파일 삭제 → 데이터 삭제 여부 질문(기본 남김). 설치본 설정 창 "제거..."는 제거 프로그램 실행. 기록 프로그램 시작 때 앱 목록 DisplayVersion 맞춤(자체 업데이트는 여전히 서명 zip으로 exe 교체). 자체 시험 T60. 사용자가 실제 설치·앱 목록·제거(데이터 남김)·다시 설치 확인. 앱 목록 크기 약 4.4MB는 Inno 제거 프로그램(unins000.exe) 몫. 이 PC에 Inno Setup 6.7.3(사용자 범위, winget) 설치함, CI 이미지에는 기본 포함
 - v0.9.21 (2026-12-07, 사전 릴리스, CI 통과, 서명 확인함): PR #9(타임라인 휠 확대 뒤 되돌리기로 처음 상태 복귀, 20단계 넘어도 홈 유지)·PR #10(Antigravity 전수 검토 높음 12건: 년 보기 열린 구간 now 연장, RDP용 GUID_SESSION_DISPLAY_STATUS 우선 구독, lastAliveTs 기반 절전 누락 공백 절단(CutMissedGap·CloseBefore), 일시정지·잠금 중 앱 판별·appinfo 기록 중단, O 뒤 F만으로 복구, NormalizeDataDir·QuoteArg, NO_SELFTEST --selftest 종료 코드 2, 업데이트 RetryAfter 분리 등) 병합. 리뷰 중 추가: 좁은 창에서 이름 열 80px까지 줄여도 모자라면 비율 열을 숫자 자리만 남기고 줄임(8e139b9). 검증: 자체 시험 59개·360개, 가속 시험(12분, 기준 설치본 0.9.20) 핸들 +2.5·메모리 +0.03MB·CPU 0.0385%(기준 0.0400%), 사용자가 시험 창에서 휠 되돌리기·좁은 창 열 확인. RDP·모던 스탠바이 실환경은 미확인(M8)
 - v0.9.20 (2026-12-02, 사전 릴리스, CI 통과, 서명 확인함): PR #8(Antigravity, v0.9.19 점검 버그 수정) 병합 — 복구 시 월 파일별 LastFlush, 64비트 IntPtr.ToInt32 제거, 월말 자정 직후 Flush 전 자정 분할, [recover]는 트레이 오류 수에서 제외, --view=0 적용, 타임라인 막대 밖에서 시작한 끌기 무시·캡처 상실 정리·FillRounded 경계 가드. 검증: 자체 시험 57개·322개, 가속 시험(12분, 기준 설치본 0.9.19) 핸들 +1·메모리 -0.04MB, 사용자가 시험 창에서 조작 확인
 - v0.9.19 (2026-12-01, 사전 릴리스, CI 통과, 서명 확인함): PR #7(Antigravity, v0.9.18 전체 점검) 병합 — 지난달 미복구 O 구간을 그 파일 LastFlush로 자름, 절전 누락 뒤 WM_TIMECHANGE 선도착 공백 절단, UWP 내부 PID 반영, Charts.cs·UiSupport.cs를 TimelineViewState·TimelineControl·HourlyChart·Theme·IconCache·UiUtil·ListViewSupport·MainViewModel로 분리, build.ps1 -NoTests(NO_SELFTEST), 같은 앱 새로 고침 때 상세 패널 스크롤 유지. 검증: 자체 시험 56개·309개, 정지 화면 5종(시험 데이터 월 다크·라이트·일·년 + 실제 기록 사본 일)이 0.9.18과 픽셀 동일, 가속 시험(12분) 핸들 -0.5·메모리 -0.23MB, 사용자가 시험 창에서 조작 확인(변화 없음). 원격 브랜치 refactor/v0918-full-audit 삭제함
@@ -93,7 +93,7 @@
 - **.sha256 또는 서명(.sha256.sig)이 없으면 앱이 자동 업데이트하지 않고 릴리스 페이지만 연다** (0.9.11부터)
 - 서명 비밀키: `%USERPROFILE%\.usagetracker\update-signing-key.xml` (2026-12-01 `tools\make-signing-key.ps1`로 만듦, 저장소 밖, **백업 필요**). 공개키는 `src\UpdateKey.cs`. 키를 잃으면 새 키를 만들어 공개키를 바꾼 버전을 한 번 수동 설치로 배포해야 한다
 - 0.9.10 이하 설치본은 서명을 확인하지 않으므로 0.9.11로는 기존 방식(해시만)으로 올라간다. 서명 확인은 0.9.11 설치 뒤의 업데이트부터 적용
-- 업데이트 확인 상태: 데이터 폴더 update.ini (lastCheck, skip). 시험: `--ui --update-check --manual --yes --data=<시험 폴더>` (--yes는 시험 폴더에서만 팝업 없이 진행)
+- 업데이트 확인 상태: 데이터 폴더 update.ini (lastCheck, retryAfter, skip). 시험: `--ui --update-check --manual --yes --data=<시험 폴더>` (--yes는 시험 폴더에서만 팝업 없이 진행)
 
 ## 작업 규칙·주의 (지금까지 겪은 것)
 

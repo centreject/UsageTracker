@@ -19,6 +19,7 @@ namespace UsageTracker
         string NameOf(string appId);
         List<AppInfo> NewApps { get; }
         void ResetApps();                         // 전체 초기화 후 앱 정보를 처음부터 다시 모은다
+        void ForgetAudio(IEnumerable<string> ids); // 기록 삭제된 앱의 최근 소리 기억을 비운다
     }
 
     /// <summary>실제 Windows 구현.</summary>
@@ -36,7 +37,8 @@ namespace UsageTracker
         public string AppOf(IntPtr hwnd) { return apps.ForegroundApp(hwnd); }
         public string NameOf(string appId) { return apps.NameOf(appId); }
         public List<AppInfo> NewApps { get { return apps.NewApps; } }
-        public void ResetApps() { apps.Reset(); }
+        public void ResetApps() { apps.Reset(); audioMemory.Clear(); }
+        public void ForgetAudio(IEnumerable<string> ids) { audioMemory.Forget(ids); }
 
         // 최근 2분 30초 안에 소리가 들린 앱은 소리를 내는 중으로 본다 (1분 주기 두 번 + 여유)
         readonly AudioMemory audioMemory = new AudioMemory(Clock.MsToTs(150 * 1000));

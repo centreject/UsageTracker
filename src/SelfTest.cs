@@ -39,6 +39,7 @@ namespace UsageTracker
             public string NameOf(string id) { return id; }
             public List<AppInfo> NewApps { get { return none; } }
             public void ResetApps() { }
+            public void ForgetAudio(IEnumerable<string> ids) { }
 
             public void At(double t) { T = t; LastInputT = t; }   // 그 시각에 입력이 있었다
         }
@@ -113,6 +114,7 @@ namespace UsageTracker
                 { "T58 타임라인 휠 확대·20단계 초과 반복 후 되돌리기 홈 복귀", T58_TimelineZoomUndoHome },
                 { "T59 연·주 보기 열린 구간·DST/시계 회귀 복구·모던 스탠바이 공백·일시정지 격리·인자/업데이트 상태", T59_HighAuditRegressions },
                 { "T60 설치 정보(설치 위치 비교·제거 명령 경로)", T60_InstallInfo },
+                { "T61 오디오 기억 초기화·공유 읽기 중 원자 교체·막대 클릭·로캘 무관 시각 표기", T61_Pre100Polish },
             };
             foreach (var kv in tests)
             {
