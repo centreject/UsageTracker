@@ -225,10 +225,14 @@ namespace UsageTracker.Ui
             MessageBox.Show(this, "모든 기록을 지웠습니다. 지금부터 다시 기록합니다.", "전체 기록 초기화", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        /// <summary>제거 프로그램을 띄운다. 확인·데이터 삭제 여부는 제거 프로그램이 묻고, 이 창들은 제거 프로그램이 닫는다.</summary>
+        /// <summary>제거 프로그램을 띄운다. 확인·데이터 삭제 여부는 제거 프로그램이 묻고, 이 창은 닫아 모달 잠금을 푼다.</summary>
         void RunUninstaller(string uninstaller)
         {
-            try { Process.Start(new ProcessStartInfo(uninstaller) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(uninstaller) }); }
+            try
+            {
+                Process.Start(new ProcessStartInfo(uninstaller) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+                Close();
+            }
             catch (Exception ex) { MessageBox.Show(this, "제거 프로그램을 실행하지 못했습니다: " + ex.Message, "제거"); }
         }
 

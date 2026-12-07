@@ -693,6 +693,35 @@ namespace UsageTracker
             True("따옴표 뒤 인자", InstallInfo.Unquote("\"C:\\A\\unins000.exe\" /SILENT") == @"C:\A\unins000.exe");
             True("따옴표 없는 명령", InstallInfo.Unquote(@" C:\A\unins000.exe ") == @"C:\A\unins000.exe");
             True("빈 명령", InstallInfo.Unquote(null) == null && InstallInfo.Unquote("\"") == null);
+
+            // 모달 대화상자가 열려 있는 소유자 창도 CloseProcessWindows가 모달→소유자 순으로 닫는다
+            bool modalClosed = false, ownerClosed = false, timedOut = false;
+            int closePasses = 0;
+            uint selfPid = (uint)Process.GetCurrentProcess().Id;
+            using (var owner = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Left = -3000, Top = -3000, Width = 80, Height = 80, Opacity = 0 })
+            using (var modal = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Left = -3000, Top = -3000, Width = 80, Height = 80, Opacity = 0 })
+            using (var timer = new System.Windows.Forms.Timer { Interval = 50 })
+            {
+                modal.FormClosed += (s, e) => { if (!timedOut) modalClosed = true; };
+                owner.FormClosed += (s, e) => { timer.Stop(); if (!timedOut) ownerClosed = true; };
+                timer.Tick += (s, e) =>
+                {
+                    closePasses++;
+                    if (closePasses > 20)
+                    {
+                        timedOut = true;
+                        timer.Stop();
+                        if (!modal.IsDisposed) modal.Close();
+                        if (!owner.IsDisposed) owner.Close();
+                        return;
+                    }
+                    InstallInfo.CloseProcessWindows(selfPid);
+                };
+                modal.Shown += (s, e) => timer.Start();
+                owner.Shown += (s, e) => modal.ShowDialog(owner);
+                System.Windows.Forms.Application.Run(owner);
+            }
+            True("모달 대화상자가 열려 있어도 CloseProcessWindows로 모달·소유자 창 모두 종료", !timedOut && modalClosed && ownerClosed);
         }
 
         sealed class TestTimeline : Ui.TimelineControl

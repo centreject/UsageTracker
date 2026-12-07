@@ -227,7 +227,13 @@ namespace UsageTracker.Ui
             list.Columns.Add("실행 시간", 0, HorizontalAlignment.Right);   // 기본 숨김: "실행 시간 열"을 켜면 넓힌다
             ratioColWidth = ScalePx(150);
             list.Columns.Add("비율", ratioColWidth, HorizontalAlignment.Right);   // 왼쪽에 비율 막대, 오른쪽에 숫자
-            list.ColumnWidthChanged += (s, e) => { if (e.ColumnIndex == 3 && !fittingColumns) ratioColWidth = list.Columns[3].Width; };
+            list.ColumnWidthChanged += (s, e) =>
+            {
+                if (fittingColumns) return;
+                if (e.ColumnIndex == 2 && showRunning) runningColWidth = list.Columns[2].Width;
+                if (e.ColumnIndex == 3) ratioColWidth = list.Columns[3].Width;
+                if (e.ColumnIndex != 0) FitNameColumn();
+            };
             list.ColumnClick += (s, e) => SortBy(e.Column);
             // 숨긴 실행 시간 열은 머리글 경계를 끌어도 넓어지지 않게
             list.ColumnWidthChanging += (s, e) => { if (e.ColumnIndex == 2 && !showRunning) { e.Cancel = true; e.NewWidth = 0; } };
