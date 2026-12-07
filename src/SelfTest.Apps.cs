@@ -309,6 +309,11 @@ namespace UsageTracker
             True("다른 zip 이름이면 거부", Throws(() => Ui.Updater.CheckSignedHash(sha, sig, "Other.zip", pub)) != null);
             True("내장 공개키로는 시험 키 서명 거부", !UpdateKey.Verify(sha, sig));
             True("깨진 서명 텍스트 거부", !UpdateKey.Verify(sha, "not base64!"));
+            string otherPub;
+            using (var other = new System.Security.Cryptography.RSACryptoServiceProvider(2048)) { other.PersistKeyInCsp = false; otherPub = other.ToXmlString(false); }
+            True("두 번째 키와 맞으면 통과 (예비 키 경로)", UpdateKey.VerifyAny(sha, sig, new[] { otherPub, pub }));
+            True("어느 키와도 안 맞으면 거부", !UpdateKey.VerifyAny(sha, sig, new[] { otherPub, UpdateKey.PublicKeyXml, UpdateKey.BackupPublicKeyXml }));
+            True("예비 키는 주 키와 다름", UpdateKey.BackupPublicKeyXml != UpdateKey.PublicKeyXml);
 
             // 2) 설정 저장 때 모르는 키 보존
             string d = NewDir();

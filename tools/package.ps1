@@ -58,16 +58,19 @@ if (Test-Path $KeyPath) {
         $data = [IO.File]::ReadAllBytes("$zip.sha256")
         $sig = $rsa.SignData($data, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
         # Self-verify against embedded public key in src\UpdateKey.cs
-        $pubMatch = [regex]::Match([IO.File]::ReadAllText("$root\src\UpdateKey.cs"), '<RSAKeyValue>.*?</RSAKeyValue>')
-        if (-not $pubMatch.Success) { throw 'PublicKeyXml not found in src\UpdateKey.cs' }
-        $pubRsa = New-Object Security.Cryptography.RSACryptoServiceProvider
-        try {
-            $pubRsa.PersistKeyInCsp = $false
-            $pubRsa.FromXmlString($pubMatch.Value)
-            if (-not $pubRsa.VerifyData($data, $sig, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
-                throw 'Generated signature failed verification against src\UpdateKey.cs'
-            }
-        } finally { $pubRsa.Dispose() }
+        # (primary or backup key: either may sign)
+        $pubMatches = [regex]::Matches([IO.File]::ReadAllText("$root\src\UpdateKey.cs"), '<RSAKeyValue>.*?</RSAKeyValue>')
+        if ($pubMatches.Count -eq 0) { throw 'PublicKeyXml not found in src\UpdateKey.cs' }
+        $verified = $false
+        foreach ($pubMatch in $pubMatches) {
+            $pubRsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+            try {
+                $pubRsa.PersistKeyInCsp = $false
+                $pubRsa.FromXmlString($pubMatch.Value)
+                if ($pubRsa.VerifyData($data, $sig, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) { $verified = $true }
+            } finally { $pubRsa.Dispose() }
+        }
+        if (-not $verified) { throw 'Generated signature failed verification against src\UpdateKey.cs' }
         [IO.File]::WriteAllText("$zip.sha256.sig", [Convert]::ToBase64String($sig) + "`n", (New-Object Text.UTF8Encoding $false))
     } finally { $rsa.Dispose() }
     Write-Host "Signed and verified $zip.sha256.sig"

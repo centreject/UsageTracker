@@ -93,7 +93,7 @@
 
 - VERSION·CHANGELOG 갱신 → `.\tools\package.ps1 -RequireSignature` (Inno Setup 필수, setup.exe도 만듦) → 커밋·주석 태그·push → `gh release create v<ver> dist\UsageTracker-v<ver>-setup.exe dist\UsageTracker-v<ver>-setup.exe.sha256 dist\UsageTracker-v<ver>.zip dist\UsageTracker-v<ver>.zip.sha256 dist\UsageTracker-v<ver>.zip.sha256.sig --prerelease ...` (파일 5개) (1.0.0부터는 --prerelease 빼기: 1.0 이후 앱은 정식 릴리스만 알림)
 - **.sha256 또는 서명(.sha256.sig)이 없으면 앱이 자동 업데이트하지 않고 릴리스 페이지만 연다** (0.9.11부터)
-- 서명 비밀키: `%USERPROFILE%\.usagetracker\update-signing-key.xml` (2026-12-01 `tools\make-signing-key.ps1`로 만듦, 저장소 밖, **백업 필요**). 공개키는 `src\UpdateKey.cs`. 키를 잃으면 새 키를 만들어 공개키를 바꾼 버전을 한 번 수동 설치로 배포해야 한다
+- 서명 비밀키: `%USERPROFILE%\.usagetracker\update-signing-key.xml` (2026-12-01 `tools\make-signing-key.ps1`로 만듦, 저장소 밖, **백업 필요**). 공개키는 `src\UpdateKey.cs`. 예비 키(2026-12-07): 비밀키 `%USERPROFILE%\.usagetracker\update-signing-key-backup.xml` → **오프라인 보관 후 PC에서 지울 것**, 공개키 `UpdateKey.BackupPublicKeyXml`. 주 키를 잃으면 `package.ps1 -KeyPath <예비 키>`로 서명해 릴리스하고, 그 릴리스에서 새 예비 키를 넣는다 (예비 키가 든 0.9.25 이상 설치본에만 통함)
 - 0.9.10 이하 설치본은 서명을 확인하지 않으므로 0.9.11로는 기존 방식(해시만)으로 올라간다. 서명 확인은 0.9.11 설치 뒤의 업데이트부터 적용
 - 업데이트 확인 상태: 데이터 폴더 update.ini (lastCheck, retryAfter, skip). 시험: `--ui --update-check --manual --yes --data=<시험 폴더>` (--yes는 시험 폴더에서만 팝업 없이 진행)
 
