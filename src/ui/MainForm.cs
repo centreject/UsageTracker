@@ -33,6 +33,8 @@ namespace UsageTracker.Ui
         readonly CheckBox runningBox = new Themer.ThemedCheckBox();
         bool showRunning;
         int runningColWidth;
+        int ratioColWidth;        // 비율 열의 원래 너비 (좁은 창에서는 FitNameColumn이 잠시 줄인다)
+        bool fittingColumns;      // FitNameColumn이 열 너비를 바꾸는 중 (사용자가 끈 너비와 구분)
         readonly Button settingsBtn = new Button();
         readonly Button undoBtn = new Themer.FlatButton();   // 타임라인 확대 되돌리기 (일 보기, Z와 같음)
         readonly ToolTip undoTip = new ToolTip();

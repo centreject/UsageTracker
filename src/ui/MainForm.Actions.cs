@@ -227,13 +227,30 @@ namespace UsageTracker.Ui
         void FitNameColumn()
         {
             if (list.Columns.Count < 4 || list.ClientSize.Width <= 0) return;
-            int others = list.Columns[1].Width + list.Columns[2].Width + list.Columns[3].Width;
-            // 가로 스크롤바를 숨기므로 좁은 창에서도 이름 열을 최소 폭까지 줄여 오른쪽 열이 화면 밖으로 밀리지 않게 한다
-            int w = Math.Max(ScalePx(80), list.ClientSize.Width - others - 4);
-            if (list.Columns[0].Width != w) list.Columns[0].Width = w;
-            // 너비가 같아도 다시 알린다: 세로 스크롤바가 생긴 뒤 목록이 가로 스크롤바를 다시 계산하지 않아,
-            // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다
-            else if (list.IsHandleCreated) Native.SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
+            // 가로 스크롤바를 숨기므로 좁은 창에서도 오른쪽 열이 화면 밖으로 밀리지 않게 한다:
+            // 이름 열을 최소 폭까지 줄이고, 그래도 모자라면 비율 열(막대)을 숫자 자리만 남기고 줄인다. 넓어지면 원래 너비로
+            int avail = list.ClientSize.Width - 4;
+            int fixedW = list.Columns[1].Width + list.Columns[2].Width;
+            int minName = ScalePx(80);
+            int ratio = ratioColWidth;
+            int w = avail - fixedW - ratio;
+            if (w < minName)
+            {
+                if (ratioTextWidth == 0) ratioTextWidth = TextRenderer.MeasureText("100.0%", list.Font).Width;
+                int minRatio = Math.Min(ratioColWidth, Math.Max(ScalePx(70), ratioTextWidth + ScalePx(16)));
+                ratio = Math.Max(minRatio, avail - fixedW - minName);
+                w = Math.Max(minName, avail - fixedW - ratio);
+            }
+            fittingColumns = true;
+            try
+            {
+                if (list.Columns[3].Width != ratio) list.Columns[3].Width = ratio;
+                if (list.Columns[0].Width != w) list.Columns[0].Width = w;
+                // 너비가 같아도 다시 알린다: 세로 스크롤바가 생긴 뒤 목록이 가로 스크롤바를 다시 계산하지 않아,
+                // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다
+                else if (list.IsHandleCreated) Native.SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
+            }
+            finally { fittingColumns = false; }
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
