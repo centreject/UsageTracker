@@ -42,7 +42,7 @@ namespace UsageTracker
         public static void ResetAll(string dir)
         {
             foreach (var f in Directory.GetFiles(dir, SessionFormat.FilePattern)) File.Delete(f);
-            foreach (var name in new[] { "appinfo.tsv", "apps.tsv", "groups.tsv" })
+            foreach (var name in new[] { "appinfo.tsv", "apps.tsv", "groups.tsv", AppResolver.CollisionFile })
             {
                 string f = Path.Combine(dir, name);
                 if (File.Exists(f)) File.Delete(f);

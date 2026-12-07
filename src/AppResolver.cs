@@ -49,9 +49,14 @@ namespace UsageTracker
         readonly Dictionary<uint, HostCacheEntry> hostCache = new Dictionary<uint, HostCacheEntry>();   // 실행기(node·python 등) PID별 명령줄 결과 캐시 (생성 시각으로 PID 재사용 구분)
         readonly List<AppInfo> newApps = new List<AppInfo>();
 
-        public AppResolver(Dictionary<string, AppInfo> knownApps)
+        public const string CollisionFile = "appid-collisions.tsv";
+        readonly string collisionLog;            // null이면 기록 안 함 (진단·시험)
+        HashSet<string> loggedCollisions;        // 이미 적은 "ID|경로" (파일에서 처음 한 번 읽음)
+
+        public AppResolver(Dictionary<string, AppInfo> knownApps, string dataDir = null)
         {
             known = knownApps;
+            if (dataDir != null) collisionLog = System.IO.Path.Combine(dataDir, CollisionFile);
         }
 
         /// <summary>아직 appinfo.tsv에 저장하지 않은 새 앱. 저장 후 비운다.</summary>
@@ -63,6 +68,7 @@ namespace UsageTracker
             byPath.Clear();
             hostCache.Clear();
             newApps.Clear();
+            loggedCollisions = null;   // 전체 초기화가 파일도 지운다
         }
 
         /// <summary>종료된 프로세스의 실행기 명령줄 캐시를 정리한다 (1분 주기 스냅숏 기준).</summary>
@@ -185,7 +191,7 @@ namespace UsageTracker
             return DesktopId;
         }
 
-        string Register(string path, uint pid, long createTime)
+        internal string Register(string path, uint pid, long createTime)
         {
             AppInfo a;
             string exeName = System.IO.Path.GetFileName(path);
@@ -211,9 +217,44 @@ namespace UsageTracker
                 a.Path = path;
                 newApps.Add(a);
             }
+            else NoteCollision(a, path);
             byPath[path] = a;
             return a.Id;
         }
+
+        /// <summary>
+        /// 앱 ID는 exe 파일명이라 다른 앱이 같은 이름(launcher.exe 등)이면 한 앱으로 합쳐진다.
+        /// 두 경로가 모두 있고 원래 이름이 다르면 appid-collisions.tsv에 한 번 적는다 (ID 규칙을 바꿀지 판단할 자료).
+        /// 같은 앱의 버전 폴더(이름 같음)나 업데이트로 옛 경로가 없어진 경우는 적지 않는다. 경로마다 실행당 한 번만 본다(byPath).
+        /// </summary>
+        void NoteCollision(AppInfo a, string path)
+        {
+            if (collisionLog == null || string.IsNullOrEmpty(a.Path)
+                || string.Equals(a.Path, path, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                if (!System.IO.Path.IsPathRooted(path) || !File.Exists(path) || !File.Exists(a.Path)) return;
+                string name = ReadName(path);
+                if (string.Equals(name, a.Name, StringComparison.OrdinalIgnoreCase)) return;
+                if (loggedCollisions == null)
+                {
+                    loggedCollisions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (File.Exists(collisionLog))
+                        foreach (var line in File.ReadAllLines(collisionLog, Encoding.UTF8))
+                        {
+                            var p = line.Split('\t');
+                            if (p.Length >= 5) loggedCollisions.Add(p[1] + "|" + p[4]);
+                        }
+                }
+                if (!loggedCollisions.Add(a.Id + "|" + path)) return;
+                string row = SessionFormat.FormatTime(DateTime.Now) + "\t" + a.Id + "\t" + Clean(a.Path) + "\t" + Clean(a.Name)
+                    + "\t" + Clean(path) + "\t" + Clean(name) + "\r\n";
+                File.AppendAllText(collisionLog, row, AtomicFile.Utf8NoBom);
+            }
+            catch (Exception ex) { ErrorLog.Write("appid-collision", ex); }
+        }
+
+        static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
 
         /// <summary>실행기 exe(java·python 등)는 실행 대상별 ID: "python.exe:bot.py". 대상을 못 찾으면 null (exe 단위로 기록).</summary>
         string RegisterHost(string hostPath, string exeName, uint pid, long createTime)
