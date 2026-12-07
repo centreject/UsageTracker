@@ -186,6 +186,8 @@ namespace UsageTracker.Ui
             AppStatCache st;
             if (!appStatCache.TryGetValue(key, out st))
             {
+                // 지난 기간에서 앱 상세(전체 기록·마지막 사용)를 처음 열 때만 1회 저장을 요청해, 방금 닫힌 앱이 "지금 사용 중"으로 남지 않게 한다
+                if (recorderAlive && !flushedForView) { recorderAlive = Recorder.RequestFlush(); flushedForView = true; }
                 double all, recent; DateTime? last;
                 UsageReader.AppStats(dataDir, ids, kind, firstMonth, DateTime.Today.AddDays(-13), tomorrow, nowT, recorderAlive, out all, out recent, out last);
                 st = new AppStatCache { All = all, Recent = recent, Last = last };

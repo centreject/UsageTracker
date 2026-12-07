@@ -135,11 +135,11 @@ namespace UsageTracker
             if (files.Count == 0) return 0;
 
             var openKeys = new Dictionary<string, Segment>(StringComparer.Ordinal);
-            var openFile = new Dictionary<string, string>(StringComparer.Ordinal);
-            var fileFlush = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+            var openFlush = new Dictionary<string, DateTime>(StringComparer.Ordinal);
             foreach (var f in files)
             {
-                DateTime lastFlush = DateTime.MinValue;
+                // 같은 파일 안에서 해당 O 줄 뒤에 나온 F 시각만 기록한다 (DST 회귀·시계 되돌림 전의 큰 F가 새 O를 덮어쓰지 않게)
+                var fileOpen = new Dictionary<string, Segment>(StringComparer.Ordinal);
                 foreach (var line in AtomicFile.ReadLinesShared(f))
                 {
                     var p = line.Split('\t');
@@ -147,27 +147,31 @@ namespace UsageTracker
                     if (SessionFormat.IsOpen(p) && SessionFormat.TryParseTime(p[2], out t))
                     {
                         string k = p[1] + "|" + p[2] + "|" + p[3];
-                        openKeys[k] = new Segment { Kind = p[1][0], Start = t, AppId = p[3], Logged = true };
-                        openFile[k] = f;
+                        var seg = new Segment { Kind = p[1][0], Start = t, AppId = p[3], Logged = true };
+                        openKeys[k] = seg;
+                        fileOpen[k] = seg;
+                        openFlush[k] = DateTime.MinValue;
                     }
                     else if (SessionFormat.IsClosed(p))
                     {
                         string k = p[0] + "|" + p[1] + "|" + p[3];
                         openKeys.Remove(k);
-                        openFile.Remove(k);
+                        fileOpen.Remove(k);
+                        openFlush.Remove(k);
                     }
-                    else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out t) && t > lastFlush)
+                    else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out t))
                     {
-                        lastFlush = t;
+                        foreach (var kv in fileOpen)
+                            if (t >= kv.Value.Start) openFlush[kv.Key] = t;
                     }
                 }
-                fileFlush[f] = lastFlush;
             }
             if (openKeys.Count == 0) return 0;
 
             foreach (var kv in openKeys)
             {
-                DateTime flush = fileFlush[openFile[kv.Key]];
+                DateTime flush = openFlush[kv.Key];
+                if (flush > now) flush = now;
                 AddClosed(kv.Value, flush > kv.Value.Start ? flush : kv.Value.Start);
             }
             Flush(now, new Segment[0]);

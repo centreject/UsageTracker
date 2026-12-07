@@ -34,7 +34,8 @@ namespace UsageTracker
         [STAThread]
         static int Main(string[] args)
         {
-            string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UsageTracker");
+            string defaultDataDir = NormalizeDataDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UsageTracker"));
+            string dataDir = defaultDataDir;
             manageAutoStart = true;
             idleSecOverride = -1;
             bool ui = false;
@@ -58,11 +59,16 @@ namespace UsageTracker
                         : Path.Combine(Path.GetTempPath(), "UsageTracker-selftest.txt");
                     return SelfTest.Run(report);
                 }
+#else
+                else if (a.StartsWith("--selftest") || a.StartsWith("--bench="))
+                {
+                    return 2;   // NO_SELFTEST 빌드에서 시험 플래그가 운영 기록 모드로 떨어지지 않게 즉시 종료
+                }
 #endif
                 if (a.StartsWith("--data="))
                 {
                     string d = a.Substring(7).Trim();
-                    if (d.Length > 0) { dataDir = Path.GetFullPath(d); manageAutoStart = false; }
+                    if (d.Length > 0) { dataDir = NormalizeDataDir(d); manageAutoStart = false; }
                 }
                 else if (a.StartsWith("--tick=")) { int v; if (int.TryParse(a.Substring(7), out v)) tickMs = (uint)Math.Max(1, v) * 1000; }
                 else if (a.StartsWith("--flush=")) { int v; if (int.TryParse(a.Substring(8), out v)) flushMs = (uint)Math.Max(1, v) * 1000; }
@@ -79,8 +85,10 @@ namespace UsageTracker
             }
 
             bool created;
-            // 중복 실행 방지는 데이터 폴더별로: 시험용 폴더(--data)로 띄운 기록 모드가 실제 기록 모드와 함께 돌 수 있게
-            string mutexName = manageAutoStart ? "Local\\UsageTracker.Recorder" : "Local\\UsageTracker.Recorder." + Fnv(dataDir.TrimEnd('\\').ToLowerInvariant());
+            // 중복 실행 방지는 데이터 폴더별로: 시험용 폴더(--data)로 띄운 기록 모드가 실제 기록 모드와 함께 돌 수 있게.
+            // 기본 폴더 경로를 --data=로 명시한 경우에도 기본 뮤텍스와 같은 이름을 써 이중 실행을 막는다.
+            bool isDefaultDir = string.Equals(dataDir.TrimEnd('\\'), defaultDataDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            string mutexName = isDefaultDir ? "Local\\UsageTracker.Recorder" : "Local\\UsageTracker.Recorder." + Fnv(dataDir.TrimEnd('\\').ToLowerInvariant());
             using (var mutex = new Mutex(true, mutexName, out created))
             {
                 if (!created) return 1;   // 이미 실행 중
@@ -116,9 +124,14 @@ namespace UsageTracker
                     winEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
 
                 Safe("start", tracker.Start);
-                // 화면 꺼짐(모던 스탠바이 포함): 등록하면 지금 상태를 한 번 알려 준다 (복구가 끝난 뒤에 받도록 시작 다음에 등록)
-                Guid displayState = Native.GUID_CONSOLE_DISPLAY_STATE;
-                IntPtr powerNotify = Native.RegisterPowerSettingNotification(hwnd, ref displayState, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
+                // 화면 꺼짐(모던 스탠바이·RDP 포함): 세션 기준 알림을 우선 구독하고, 실패 시에만 콘솔 알림으로 폴백
+                displayStateGuid = Native.GUID_SESSION_DISPLAY_STATUS;
+                IntPtr powerNotify = Native.RegisterPowerSettingNotification(hwnd, ref displayStateGuid, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
+                if (powerNotify == IntPtr.Zero)
+                {
+                    displayStateGuid = Native.GUID_CONSOLE_DISPLAY_STATE;
+                    powerNotify = Native.RegisterPowerSettingNotification(hwnd, ref displayStateGuid, 0 /*DEVICE_NOTIFY_WINDOW_HANDLE*/);
+                }
                 UpdateIdleTimer();
                 Safe("today", () => tracker.SeedTodayUsed(DateTime.Today, SessionWriter.TodayUsedSeconds(dataDir, DateTime.Now)));
                 if (manageAutoStart)
@@ -155,6 +168,24 @@ namespace UsageTracker
         }
 
         static string dataDir;
+        static Guid displayStateGuid;
+
+        /// <summary>경로를 절대 경로로 정규화한다. 드라이브 루트(C:\)를 제외하고 끝 역슬래시를 제거한다.</summary>
+        internal static string NormalizeDataDir(string path)
+        {
+            string full = Path.GetFullPath(path);
+            string root = Path.GetPathRoot(full);
+            if (root != null && full.Length > root.Length) full = full.TrimEnd('\\', '/');
+            return full;
+        }
+
+        /// <summary>Windows CommandLineToArgvW 규칙에 맞춰 인자를 따옴표로 감싼다 (끝 역슬래시 이스케이프 포함).</summary>
+        internal static string QuoteArg(string arg)
+        {
+            int bs = 0;
+            for (int i = arg.Length - 1; i >= 0 && arg[i] == '\\'; i--) bs++;
+            return "\"" + arg + new string('\\', bs) + "\"";
+        }
 
         /// <summary>진단(--probe=파일): 소리 세션 상태와 지금 소리를 내는 pid, 보이는 앱의 ID(실행기 구분 포함), 맨 앞 앱.</summary>
         static void Probe(string path)
@@ -185,8 +216,8 @@ namespace UsageTracker
         /// <summary>트레이에서 화면 모드를 연다 (같은 exe를 --ui로 실행). 셸을 거치지 않는다 (Native.StartProcess 참고).</summary>
         static void LaunchUi(string extra = "")
         {
-            string args = "--ui" + extra + (manageAutoStart ? "" : " \"--data=" + dataDir + "\"");
-            if (!Native.StartProcess(exePath, "\"" + exePath + "\" " + args, Path.GetDirectoryName(exePath)))
+            string args = "--ui" + extra + (manageAutoStart ? "" : " " + QuoteArg("--data=" + dataDir));
+            if (!Native.StartProcess(exePath, QuoteArg(exePath) + " " + args, Path.GetDirectoryName(exePath)))
                 Native.ShellExecute(IntPtr.Zero, "open", exePath, args, null, 1);   // 만일을 위한 대비
         }
 
@@ -279,7 +310,10 @@ namespace UsageTracker
                         if (code == Native.WTS_SESSION_LOCK || code == Native.WTS_CONSOLE_DISCONNECT || code == Native.WTS_REMOTE_DISCONNECT)
                             tracker.SetLocked(true);
                         else if (code == Native.WTS_SESSION_UNLOCK || code == Native.WTS_CONSOLE_CONNECT || code == Native.WTS_REMOTE_CONNECT)
+                        {
+                            if (code == Native.WTS_REMOTE_CONNECT) tracker.SetDisplayOff(false);   // 물리 콘솔 꺼짐 상태가 RDP 세션을 막지 않게
                             tracker.SetLocked(false);
+                        }
                         UpdateIdleTimer();
                         UpdateTip();
                         return IntPtr.Zero;
@@ -291,7 +325,7 @@ namespace UsageTracker
                         else if (pbt == Native.PBT_POWERSETTINGCHANGE)
                         {
                             Guid setting; int state;
-                            if (Native.ReadPowerSetting(lParam, out setting, out state) && setting == Native.GUID_CONSOLE_DISPLAY_STATE)
+                            if (Native.ReadPowerSetting(lParam, out setting, out state) && setting == displayStateGuid)
                                 tracker.SetDisplayOff(state == 0);   // 2(어둡게)는 켜짐으로 본다
                         }
                         UpdateIdleTimer();

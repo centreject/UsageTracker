@@ -7,6 +7,13 @@
 
 ### 수정
 - 일 보기 타임라인에서 마우스 휠 확대 시 기본 보기(홈) 상태가 되돌리기 스택에 1회 기록되고, 확대·되돌리기를 20단계 이상 반복해도 스택 바닥의 홈 항목이 삭제되지 않도록 수정해 `'되돌리기'`(`Z`)로 항상 처음 상태로 돌아올 수 있게 개선 (`TimelineViewState`, `TimelineControl`, 자체 시험 `T58` 추가)
+- 연 보기(1-11월)와 월 경계 주 보기에서 현재 열린 구간(`O`)이 `now`까지 연장되지 않고 미래 달 파일을 탐색하던 문제 수정 (`UsageReader.Read`)
+- 원격 데스크톱(RDP) 접속 중 물리 콘솔 화면 꺼짐 알림(`GUID_CONSOLE_DISPLAY_STATE`) 때문에 기록이 멈추던 문제를 세션 기준 알림(`GUID_SESSION_DISPLAY_STATUS`) 우선 구독으로 수정
+- 모던 스탠바이 복귀 직후 첫 주기에서 복귀 후 사용 구간이 지워지거나, 절전 알림 누락 뒤 `Tick()` 전 창 전환·잠금·종료 시 절전 공백 전체가 기록되던 문제를 공백 이전 구간만 절단하도록 수정 (`Tracker`)
+- 기록 일시정지 중 새 앱이 `appinfo.tsv`에 기록되거나 보조 모니터 시청(`watchApp`)이 재개 후로 누수되던 문제 수정 (`Tracker`)
+- 서머타임 회귀·시계 되돌림 시 `SessionWriter.Recover`와 `UsageReader.Parse`가 파일 전체 최대 `F`를 적용해 유령 시간을 기록하던 문제 및 잘못된 종류의 `O` 줄 무한 복구 차단 (`SessionFormat`, `SessionWriter`, `UsageReader`)
+- `--data=<경로>\` 끝 역슬래시로 인한 자식 프로세스 인자 깨짐·동일 기본 폴더 이중 실행 뮤텍스 우회 및 `NO_SELFTEST` 빌드에서 `--selftest` 실행 시 운영 기록기가 뜨던 문제 수정 (`Program`, `UiApp`, `MainForm`, `SettingsForm`, `Updater`, `tools/selftest.ps1`)
+- 좁은 창에서 실행 시간 열 표시 시 오른쪽 열 접근 불가, 업데이트 확인 실패 시 6일 전 가짜 `lastCheck` 저장, 지난 기간 상세 패널의 `"지금 사용 중"` 오표시, 설정 창 제외 목록 고DPI 잘림, 모달 대화상자 중 `refreshTimer` 갱신 수정 및 자체 시험 `T59` 추가 (59개 시험·360개 확인)
 
 ## [0.9.20] - 2026-12-02
 
