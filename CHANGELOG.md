@@ -6,7 +6,7 @@
 ## [미출시]
 
 ### 수정
-- 제거 후 빈 설치 폴더(`%LOCALAPPDATA%\Programs\UsageTracker`)가 남지 않도록 `installer/UsageTracker.iss`에 `Type: dirifempty; Name: "{app}"` 및 `usPostUninstall` 빈 폴더 정리를 추가하고, `InstallInfo`에서 UI 프로세스 종료 직후 짧은 핸들 해제 대기를 적용
+- 제거 후 빈 설치 폴더(`%LOCALAPPDATA%\Programs\UsageTracker`)가 남지 않도록 `installer/UsageTracker.iss`에 `Type: dirifempty; Name: "{app}"` 및 `usPostUninstall`에서 빈 설치 폴더를 최대 약 3초 동안 다시 지우도록 추가 (원인 미확인, 비어 있을 때만 지움)
 - 기록 삭제(`DeleteApps`)·전체 초기화(`ResetAll`) 시 `AudioMemory` 기억도 함께 비워 닫힌 소리 앱이 최대 2분 30초간 다시 기록되지 않도록 수정 (`Audio`, `Env`, `Tracker`)
 - `AtomicFile.WriteAllText`를 디스크 플러시(`Flush(true)`) + `MoveFileEx(MOVEFILE_REPLACE_EXISTING)`와 짧은 재시도로 바꿔 공유 읽기(`ReadLinesShared`) 도중 발생하던 공유 위반 방지 (`Native`, `AtomicFile`)
 - 고DPI(150-200%)에서 목록 선택 강조 띠가 아이콘을 덮지 않도록 아이콘·별 여백 스케일 통일(`MainForm.Layout`), `SettingsForm` `Icon` HICON 해제(`Dispose`), `HourlyChart` 갱신 직후 클릭 무시 및 툴팁 잔류 수정, `PeriodCalc.FormatEdge` `InvariantCulture` 통일 및 자체 시험 `T61` 추가 (61개 시험·377개 확인)

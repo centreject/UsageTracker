@@ -66,12 +66,13 @@ namespace UsageTracker.Ui
 
         protected override void Dispose(bool disposing)
         {
+            // 창(과 그 안의 컨트롤)을 먼저 없앤 뒤, 창이 쓰던 글꼴·아이콘을 해제한다
+            base.Dispose(disposing);
             if (disposing)
             {
                 if (boldFont != null) { boldFont.Dispose(); boldFont = null; }
                 if (ownIcon != null) { ownIcon.Dispose(); ownIcon = null; }
             }
-            base.Dispose(disposing);
         }
 
         void BuildRecordSection(TableLayoutPanel root, Font bold)

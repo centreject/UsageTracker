@@ -113,6 +113,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   dataDir: String;
+  i: Integer;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
@@ -126,8 +127,14 @@ begin
         SuppressibleMsgBox('일부 기록 데이터 파일을 지우지 못했습니다. 폴더를 직접 확인해 주십시오.' + #13#10 + dataDir,
           mbError, MB_OK, IDOK);
     end;
-    // 통계 창 경로 제거 등에서 짧은 핸들 해제 지연으로 빈 설치 폴더가 남았을 때 마지막으로 정리 (비어 있을 때만 삭제됨)
-    if DirExists(ExpandConstant('{app}')) then
-      RemoveDir(ExpandConstant('{app}'));
+    // 통계 창 → 설정 → 제거 경로에서 빈 설치 폴더가 남은 적이 있어(원인 미확인) 잠시 다시 시도한다.
+    // RemoveDir는 비어 있을 때만 지우므로, 파일이 남아 있으면 아무것도 지우지 않는다 (최대 약 3초)
+    i := 0;
+    while DirExists(ExpandConstant('{app}')) and (i < 15) do
+    begin
+      if RemoveDir(ExpandConstant('{app}')) then Break;
+      Sleep(200);
+      i := i + 1;
+    end;
   end;
 end;

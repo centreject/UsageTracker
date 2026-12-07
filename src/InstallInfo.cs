@@ -149,11 +149,7 @@ namespace UsageTracker
                     p.WaitForExit(300);
                     break;
                 }
-                if (p.WaitForExit(200))
-                {
-                    System.Threading.Thread.Sleep(150);   // 작업 폴더({app}) 핸들 해제 여유
-                    return;
-                }
+                if (p.WaitForExit(200)) return;   // 끝났다고 알려질 때는 이미 그 프로세스의 핸들이 모두 닫혀 있다
             }
             if (!p.HasExited)
             {
