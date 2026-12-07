@@ -112,6 +112,7 @@ namespace UsageTracker
                 { "T57 파일별 복구 상한·64비트 IPC·월말 저장 분할·복구 오류수·타임라인 드래그/모서리", T57_RecoverIpcFlushErrorAndTimeline },
                 { "T58 타임라인 휠 확대·20단계 초과 반복 후 되돌리기 홈 복귀", T58_TimelineZoomUndoHome },
                 { "T59 연·주 보기 열린 구간·DST/시계 회귀 복구·모던 스탠바이 공백·일시정지 격리·인자/업데이트 상태", T59_HighAuditRegressions },
+                { "T60 설치 정보(설치 위치 비교·제거 명령 경로)", T60_InstallInfo },
             };
             foreach (var kv in tests)
             {

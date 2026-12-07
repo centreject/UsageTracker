@@ -42,6 +42,8 @@ namespace UsageTracker
             foreach (var a in args)
             {
                 if (a == "--ui") ui = true;
+                else if (a == "--uninstall-cleanup")   // 제거 프로그램(Inno Setup)이 파일을 지우기 전에 부른다
+                    return InstallInfo.UninstallCleanup(defaultDataDir, Assembly.GetExecutingAssembly().Location);
                 else if (a.StartsWith("--probe="))
                 {
                     Probe(a.Substring(8));
@@ -103,6 +105,7 @@ namespace UsageTracker
                 {
                     AutoStart.Apply(settings.AutoStart, exePath);
                     StartMenu.Ensure(exePath);   // 시작 메뉴에서 통계 창을 열 수 있게
+                    InstallInfo.SyncVersion(exePath, Assembly.GetExecutingAssembly().GetName().Version.ToString(3));   // 앱 목록의 버전 (자체 업데이트 뒤)
                 }
 
                 var writer = new SessionWriter(dataDir);

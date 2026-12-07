@@ -153,10 +153,14 @@ namespace UsageTracker.Ui
             reset.Click += (s, e) => ResetAll();
             root.Controls.Add(reset);
 
-            var uninstall = new Button { Text = "제거 준비...", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-            uninstall.Click += (s, e) => PrepareUninstall();
+            // 설치 프로그램으로 설치했으면 그 제거 프로그램을 띄우고(앱 목록의 "제거"와 같음), zip으로 받아 쓰는 경우는 예전처럼 정리만 한다
+            string uninstaller = devMode ? null : InstallInfo.Uninstaller(Application.ExecutablePath);
+            var uninstall = new Button { Text = uninstaller != null ? "제거..." : "제거 준비...", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+            uninstall.Click += (s, e) => { if (uninstaller != null) RunUninstaller(uninstaller); else PrepareUninstall(); };
             root.Controls.Add(uninstall);
-            root.Controls.Add(Note("자동 시작 등록을 지우고 기록 프로그램을 종료합니다. 그다음 프로그램 폴더를 지우면 됩니다."));
+            root.Controls.Add(Note(uninstaller != null
+                ? "프로그램을 제거합니다. Windows 설정 → 앱에서 제거하는 것과 같습니다."
+                : "자동 시작 등록을 지우고 기록 프로그램을 종료합니다. 그다음 프로그램 폴더를 지우면 됩니다."));
         }
 
         void BuildButtons(TableLayoutPanel root)
@@ -219,6 +223,13 @@ namespace UsageTracker.Ui
             }
             DataChanged = true;
             MessageBox.Show(this, "모든 기록을 지웠습니다. 지금부터 다시 기록합니다.", "전체 기록 초기화", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>제거 프로그램을 띄운다. 확인·데이터 삭제 여부는 제거 프로그램이 묻고, 이 창들은 제거 프로그램이 닫는다.</summary>
+        void RunUninstaller(string uninstaller)
+        {
+            try { Process.Start(new ProcessStartInfo(uninstaller) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(uninstaller) }); }
+            catch (Exception ex) { MessageBox.Show(this, "제거 프로그램을 실행하지 못했습니다: " + ex.Message, "제거"); }
         }
 
         void PrepareUninstall()

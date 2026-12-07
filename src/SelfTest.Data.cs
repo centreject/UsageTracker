@@ -679,6 +679,22 @@ namespace UsageTracker
             True("정상 LastCheck가 있으면 7일 주기 우선", st3.NextCheck == t0.AddDays(7));
         }
 
+        static void T60_InstallInfo()
+        {
+            // 설치 위치(InstallLocation, 끝에 \) 비교: 대소문자·끝 역슬래시 차이는 같은 폴더로 본다
+            True("설치 위치와 exe 폴더 같음", InstallInfo.SameDir(@"C:\Users\u\AppData\Local\Programs\UsageTracker\",
+                @"c:\users\u\appdata\local\programs\usagetracker\UsageTracker.exe"));
+            True("다른 폴더(다운로드)는 설치본 아님", !InstallInfo.SameDir(@"C:\Users\u\AppData\Local\Programs\UsageTracker\",
+                @"C:\Users\u\Downloads\UsageTracker.exe"));
+            True("하위 폴더는 같은 폴더 아님", !InstallInfo.SameDir(@"C:\Apps\UsageTracker\", @"C:\Apps\UsageTracker\old\UsageTracker.exe"));
+            True("설치 위치 없음", !InstallInfo.SameDir(null, @"C:\Apps\UsageTracker.exe") && !InstallInfo.SameDir("", @"C:\Apps\UsageTracker.exe"));
+            // 제거 명령(UninstallString)에서 실행 파일 경로만 꺼낸다
+            True("따옴표 제거 명령", InstallInfo.Unquote("\"C:\\A B\\unins000.exe\"") == @"C:\A B\unins000.exe");
+            True("따옴표 뒤 인자", InstallInfo.Unquote("\"C:\\A\\unins000.exe\" /SILENT") == @"C:\A\unins000.exe");
+            True("따옴표 없는 명령", InstallInfo.Unquote(@" C:\A\unins000.exe ") == @"C:\A\unins000.exe");
+            True("빈 명령", InstallInfo.Unquote(null) == null && InstallInfo.Unquote("\"") == null);
+        }
+
         sealed class TestTimeline : Ui.TimelineControl
         {
             public void Down(int x, int y) { OnMouseDown(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }

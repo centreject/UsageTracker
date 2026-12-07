@@ -1,13 +1,18 @@
-# Makes the release files from bin\: dist\UsageTracker-v<ver>.zip, .zip.sha256 and .zip.sha256.sig
-# The in-app updater (Updater.cs) needs all three assets on the GitHub release; it checks the .sig
+# Makes the release files from bin\:
+#   dist\UsageTracker-v<ver>-setup.exe (+ .sha256)   installer for people (Inno Setup, installer\UsageTracker.iss)
+#   dist\UsageTracker-v<ver>.zip, .zip.sha256, .zip.sha256.sig   used by the in-app updater
+# The in-app updater (Updater.cs) needs the three zip assets on the GitHub release; it checks the .sig
 # against the public key in src\UpdateKey.cs. The private key lives outside the repository
 # (tools\make-signing-key.ps1). Without it (e.g. CI) the .sig is skipped and that zip cannot auto-update.
-# Usage: .\tools\package.ps1 [-NoBuild] [-KeyPath <file>] [-RequireSignature]
-#   then gh release create v<ver> dist\UsageTracker-v<ver>.zip dist\UsageTracker-v<ver>.zip.sha256 dist\UsageTracker-v<ver>.zip.sha256.sig ...
+# The setup needs Inno Setup 6 (ISCC.exe); it is skipped with a warning when ISCC is missing,
+# unless -RequireInstaller or -RequireSignature (release builds) is given.
+# Usage: .\tools\package.ps1 [-NoBuild] [-KeyPath <file>] [-RequireSignature] [-RequireInstaller]
+#   then gh release create v<ver> dist\UsageTracker-v<ver>-setup.exe dist\UsageTracker-v<ver>-setup.exe.sha256 dist\UsageTracker-v<ver>.zip dist\UsageTracker-v<ver>.zip.sha256 dist\UsageTracker-v<ver>.zip.sha256.sig ...
 param(
     [switch]$NoBuild,
     [string]$KeyPath = (Join-Path $env:USERPROFILE '.usagetracker\update-signing-key.xml'),
-    [switch]$RequireSignature
+    [switch]$RequireSignature,
+    [switch]$RequireInstaller
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\.."
@@ -37,4 +42,22 @@ if (Test-Path $KeyPath) {
     throw "Signing key not found: $KeyPath"
 } else {
     Write-Warning "Signing key not found ($KeyPath): no .sig, this package cannot auto-update."
+}
+
+# Installer (Inno Setup 6)
+$setup = Join-Path $dist "UsageTracker-v$ver-setup.exe"
+Remove-Item $setup, "$setup.sha256" -ErrorAction SilentlyContinue
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($iscc) {
+    & $iscc /Q "/DAppVersion=$ver" (Join-Path $root 'installer\UsageTracker.iss') | Out-Host
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) { throw "ISCC failed (exit code $LASTEXITCODE)" }
+    $shash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$setup.sha256", "$shash  UsageTracker-v$ver-setup.exe`n", (New-Object Text.UTF8Encoding $false))
+    Write-Host "Installer $setup"
+    Write-Host "SHA-256 $shash"
+} elseif ($RequireInstaller -or $RequireSignature) {
+    throw 'Inno Setup 6 (ISCC.exe) not found: winget install JRSoftware.InnoSetup --scope user'
+} else {
+    Write-Warning 'Inno Setup 6 (ISCC.exe) not found: no installer was made.'
 }

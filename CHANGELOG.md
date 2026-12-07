@@ -5,6 +5,12 @@
 
 ## [미출시]
 
+### 추가
+- 설치 프로그램 `UsageTracker-v<버전>-setup.exe` (Inno Setup 6, `installer/UsageTracker.iss`): 현재 사용자용 `%LOCALAPPDATA%\Programs\UsageTracker`에 설치(관리자 권한 없음), Windows 설정 → 앱 목록에 "사용 시간 기록 (UsageTracker)"으로 등록, 덮어 설치 전 기록 프로그램을 저장 후 종료, 설치 뒤 바로 시작
+- 앱 목록에서 제거: 앱(`--uninstall-cleanup`)이 자동 시작·시작 메뉴 바로가기를 지우고 기록 프로그램과 통계 창을 닫은 뒤 파일을 지우며, 기록 데이터를 지울지 묻는다 (기본: 남김). 설치본의 설정 창 "제거 준비..." 단추는 "제거..."(제거 프로그램 실행)로 바뀜
+- 자동 업데이트(zip으로 exe만 교체) 뒤에도 앱 목록의 버전이 맞도록 기록 프로그램이 시작할 때 맞춤 (`InstallInfo.SyncVersion`), 자체 시험 T60
+- `tools/package.ps1`이 설치 파일(+ `.sha256`)도 만들고(릴리스 빌드는 Inno Setup 필수), CI도 설치 파일을 만든다. `tools/install.ps1`은 설치 파일로 조용히 설치
+
 ## [0.9.21] - 2026-12-07
 
 PR #9 (타임라인 되돌리기)·PR #10 (전수 검토 높음 등급 버그 12건). 기록 프로그램 내부가 바뀜: 가속 시험(12분) 통과, 휠 확대·되돌리기와 좁은 창 열 배치는 직접 확인
