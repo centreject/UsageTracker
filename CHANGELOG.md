@@ -5,6 +5,12 @@
 
 ## [미출시]
 
+### 수정
+- 제거 정리(`InstallInfo.UninstallCleanup`)가 모달 대화상자(예: `MainForm -> 설정 -> 제거...`)가 열려 있을 때도 모달 창부터 소유자 창 순으로 닫고(미종료·창 없는 프로세스는 강제 종료 폴백), 기록 모드를 먼저 끝낸 뒤 자동 시작·바로가기를 정리하도록 수정 (`InstallInfo`, `SettingsForm`, 자체 시험 `T60` 보강)
+- 다른 배율 모니터로 창을 옮길 때(`MainForm.OnDpiRescale`) 좁은 창에서 임시 축소된 비율 열 너비가 `ratioColWidth`를 덮어쓰던 문제 수정 및 열 경계 수동 조정 시 이름 열 자동 맞춤 보강
+- 설치 프로그램(`installer/UsageTracker.iss`)의 기록기 창 제목 소문자 변환 로캘 의존성 제거, 10초 종료 타임아웃 시 오류 반환, 제거 시 데이터 삭제 실패 안내 추가
+- `tools/package.ps1`과 CI(`.github/workflows/build.yml`)에 `-NoTests` 릴리스 빌드 적용(테스트 코드 약 73KB 제외), `bin\UsageTracker.exe` 버전과 `VERSION` 일치 검증, 생성 서명의 `src\UpdateKey.cs` 공개키 자체 검증 및 스크립트 구문·BOM 검사 추가
+
 ## [0.9.22] - 2026-12-07
 
 설치 프로그램 추가. 사용자가 설치·앱 목록 등록·제거(데이터 남김)·다시 설치를 직접 확인. 기록 프로그램은 시작할 때 앱 목록 버전만 맞추고 기록 동작은 같음

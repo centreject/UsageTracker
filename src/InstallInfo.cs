@@ -76,35 +76,85 @@ namespace UsageTracker
 
         /// <summary>
         /// 제거 프로그램이 파일을 지우기 전에 부른다 (--uninstall-cleanup):
-        /// 자동 시작·시작 메뉴 바로가기를 지우고, 기록 모드를 저장 후 종료시키고, 같은 exe로 열린 통계·설정 창을 닫는다.
+        /// 기록 모드를 저장 후 종료시키고 자동 시작·시작 메뉴 바로가기를 지운 뒤, 같은 exe로 열린 통계·설정·업데이트 프로세스를 닫는다.
         /// 기록 데이터는 여기서 지우지 않는다 (제거 프로그램이 사용자에게 물어본다).
         /// </summary>
         public static int UninstallCleanup(string dataDir, string exePath)
         {
+            if (RecorderLink.RequestClose(dataDir))
+            {
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 10000 && RecorderLink.Find(dataDir) != IntPtr.Zero)
+                    System.Threading.Thread.Sleep(100);
+                if (RecorderLink.Find(dataDir) == IntPtr.Zero)
+                    System.Threading.Thread.Sleep(150);   // 창 해제 직후 프로세스 종료·파일 잠금 해제 여유
+            }
+
+            // 기록 모드를 먼저 끝낸 뒤 등록을 지워, 종료 직전 설정 다시 읽기로 자동 시작이 되살아나지 않게 한다
             AutoStart.Apply(false, exePath);
             StartMenu.Remove();
 
-            if (RecorderLink.RequestClose(dataDir))
-            {
-                var until = DateTime.Now.AddSeconds(10);
-                while (DateTime.Now < until && RecorderLink.Find(dataDir) != IntPtr.Zero)
-                    System.Threading.Thread.Sleep(100);
-            }
-
             int self = Process.GetCurrentProcess().Id;
+            string fullExe;
+            try { fullExe = Path.GetFullPath(exePath); }
+            catch { fullExe = exePath; }
             foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)))
             {
                 using (p)
                 {
                     try
                     {
-                        if (p.Id == self || !string.Equals(p.MainModule.FileName, exePath, StringComparison.OrdinalIgnoreCase)) continue;
-                        if (p.CloseMainWindow()) p.WaitForExit(5000);
+                        if (p.Id == self || p.HasExited) continue;
+                        if (!string.Equals(Path.GetFullPath(p.MainModule.FileName), fullExe, StringComparison.OrdinalIgnoreCase)) continue;
+                        CloseProcessGracefully(p, 5000);
                     }
                     catch { }   // 이미 끝났거나 접근할 수 없는 프로세스
                 }
             }
             return 0;
+        }
+
+        /// <summary>
+        /// 대상 프로세스의 보이는 최상위 창에 WM_CLOSE를 보낸다.
+        /// 모달 대화상자(GW_OWNER != 0)가 열려 있으면 소유자 창은 WM_CLOSE를 무시하므로 모달 창부터 닫는다.
+        /// 보낸 창이 있으면 true.
+        /// </summary>
+        internal static bool CloseProcessWindows(uint pid)
+        {
+            var owned = new System.Collections.Generic.List<IntPtr>();
+            var root = new System.Collections.Generic.List<IntPtr>();
+            Native.EnumWindows((h, _) =>
+            {
+                if (Native.WindowPid(h) == pid && Native.IsWindowVisible(h))
+                {
+                    if (Native.GetWindow(h, Native.GW_OWNER) != IntPtr.Zero) owned.Add(h);
+                    else root.Add(h);
+                }
+                return true;
+            }, IntPtr.Zero);
+            var targets = owned.Count > 0 ? owned : root;
+            foreach (var h in targets) Native.PostMessage(h, RecorderLink.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            return targets.Count > 0;
+        }
+
+        static void CloseProcessGracefully(Process p, int timeoutMs)
+        {
+            var sw = Stopwatch.StartNew();
+            uint pid = (uint)p.Id;
+            while (!p.HasExited && sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (!CloseProcessWindows(pid))
+                {
+                    // 보이는 창이 없는 프로세스(--update-check 다운로드 중 등)는 잠시만 기다리고 강제 종료
+                    p.WaitForExit(300);
+                    break;
+                }
+                if (p.WaitForExit(200)) return;
+            }
+            if (!p.HasExited)
+            {
+                try { p.Kill(); p.WaitForExit(2000); } catch { }
+            }
         }
     }
 }

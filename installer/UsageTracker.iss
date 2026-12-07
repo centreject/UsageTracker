@@ -65,10 +65,21 @@ Type: files; Name: "{app}\UsageTracker.exe*.old"
 const
   WM_CLOSE = $0010;
 
+function LowerInvariant(S: String): String;
+var
+  i: Integer;
+begin
+  // ASCII A-Z를 먼저 소문자로 바꿔 터키어 로캘(I -> ı) 등에서도 .NET ToLowerInvariant()와 일치시킨다
+  for i := 1 to Length(S) do
+    if (S[i] >= 'A') and (S[i] <= 'Z') then
+      S[i] := Chr(Ord(S[i]) + 32);
+  Result := AnsiLowercase(S);
+end;
+
 function RecorderTitle: String;
 begin
   // src\RecorderLink.cs Title(): 클래스 이름 + "|" + 소문자 데이터 폴더
-  Result := 'UsageTracker.Recorder|' + AnsiLowercase(ExpandConstant('{localappdata}\UsageTracker'));
+  Result := 'UsageTracker.Recorder|' + LowerInvariant(RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}\UsageTracker')));
 end;
 
 // 덮어 설치 전에 실행 중인 기록 프로그램을 저장 후 종료시킨다 (exe가 잠겨 있으면 바꿀 수 없음)
@@ -88,6 +99,13 @@ begin
       Sleep(100);
       i := i + 1;
     end;
+    if FindWindowByWindowName(RecorderTitle) <> 0 then
+    begin
+      Result := '실행 중인 사용 시간 기록 프로그램을 종료하지 못했습니다. 트레이에서 종료한 뒤 다시 설치해 주십시오.';
+      Exit;
+    end;
+    // 창이 닫힌 직후 프로세스가 exe 잠금을 완전히 놓을 때까지 잠시 대기
+    Sleep(250);
   end;
 end;
 
@@ -102,6 +120,10 @@ begin
        (SuppressibleMsgBox('기록 데이터도 지우시겠습니까?' + #13#10 + dataDir + #13#10#13#10 +
          '''아니요''를 고르면 데이터를 남겨 두고, 다시 설치하면 이어서 기록합니다.',
          mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
-      DelTree(dataDir, True, True, True);
+    begin
+      if not DelTree(dataDir, True, True, True) then
+        SuppressibleMsgBox('일부 기록 데이터 파일을 지우지 못했습니다. 폴더를 직접 확인해 주십시오.' + #13#10 + dataDir,
+          mbError, MB_OK, IDOK);
+    end;
   end;
 end;

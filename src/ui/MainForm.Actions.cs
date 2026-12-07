@@ -212,7 +212,9 @@ namespace UsageTracker.Ui
         {
             showRunning = show;
             if (list.Columns.Count < 4) return;
-            list.Columns[2].Width = show ? runningColWidth : 0;
+            fittingColumns = true;
+            try { list.Columns[2].Width = show ? runningColWidth : 0; }
+            finally { fittingColumns = false; }
             if (!show && sortCol == 2) { sortCol = 1; sortAsc = false; if (sum != null) Populate(SelectedKeys()); }
             FitNameColumn();
             list.Invalidate();

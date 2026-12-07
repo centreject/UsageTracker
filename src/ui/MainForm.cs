@@ -223,8 +223,14 @@ namespace UsageTracker.Ui
             ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
             if (rootLayout != null && rootLayout.RowStyles.Count > 3)
                 rootLayout.RowStyles[3].Height = (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
-            for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
+            fittingColumns = true;
+            try
+            {
+                for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
+            }
+            finally { fittingColumns = false; }
             runningColWidth = (int)Math.Round(runningColWidth * r);
+            ratioColWidth = (int)Math.Round(ratioColWidth * r);
             int iconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;
             icons = new IconCache(iconSize);
