@@ -66,16 +66,29 @@ namespace UsageTracker.Ui
         {
             DateTime nf, nt;
             Normalize(from, to, out nf, out nt);
-            if (UserZoomed && nf == ViewStart && nt == ViewEnd) return false;
+            if (nf == ViewStart && nt == ViewEnd) return false;
             PushUndo();
             ViewStart = nf; ViewEnd = nt; UserZoomed = true;
             return true;
         }
 
-        /// <summary>마우스 휠 확대·축소 (되돌리기 스택에는 쌓지 않는다).</summary>
-        public void ZoomAround(DateTime at, double factor)
+        /// <summary>마우스 휠 확대·축소. 기본 보기에서 처음 벗어날 때만 홈 상태를 1회 쌓는다 (되돌리기 스택이 바뀌면 true).</summary>
+        public bool ZoomAround(DateTime at, double factor)
         {
-            SetView(at.AddSeconds((ViewStart - at).TotalSeconds * factor), at.AddSeconds((ViewEnd - at).TotalSeconds * factor));
+            DateTime nf, nt;
+            Normalize(at.AddSeconds((ViewStart - at).TotalSeconds * factor),
+                at.AddSeconds((ViewEnd - at).TotalSeconds * factor), out nf, out nt);
+            if (nf == ViewStart && nt == ViewEnd) return false;
+            if (nf == HomeStart && nt == HomeEnd)
+            {
+                FitToData();
+                if (undo.Count > 0 && undo[undo.Count - 1].WasHome) { undo.RemoveAt(undo.Count - 1); return true; }
+                return false;
+            }
+            bool pushed = false;
+            if (!UserZoomed) { PushUndo(); pushed = true; }
+            ViewStart = nf; ViewEnd = nt; UserZoomed = true;
+            return pushed;
         }
 
         /// <summary>보기 폭은 그대로 두고 시작 시각만 옮긴다 (지정한 범위 안에서).</summary>
@@ -116,7 +129,12 @@ namespace UsageTracker.Ui
         void PushUndo()
         {
             undo.Add(new UndoEntry { Start = ViewStart, End = ViewEnd, WasHome = !UserZoomed });
-            if (undo.Count > 20) undo.RemoveAt(0);
+            if (undo.Count > 20)
+            {
+                // 바닥의 최초 홈(WasHome)은 유지해 되돌리기를 끝까지 누르면 항상 기본 보기로 복귀하게 한다
+                undo.RemoveAt(undo[0].WasHome ? 1 : 0);
+                if (undo.Count > 1 && undo[0].WasHome && undo[1].WasHome) undo.RemoveAt(1);
+            }
         }
 
         void SetView(DateTime from, DateTime to)
