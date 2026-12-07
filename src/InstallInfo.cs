@@ -149,7 +149,7 @@ namespace UsageTracker
                     p.WaitForExit(300);
                     break;
                 }
-                if (p.WaitForExit(200)) return;
+                if (p.WaitForExit(200)) return;   // 끝났다고 알려질 때는 이미 그 프로세스의 핸들이 모두 닫혀 있다
             }
             if (!p.HasExited)
             {

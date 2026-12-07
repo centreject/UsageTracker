@@ -64,9 +64,9 @@ namespace UsageTracker.Ui
 
         public static string FormatEdge(DateTime t, DateTime periodStart, bool isDay)
         {
-            if (!isDay) return t.ToString("M월 d일 HH:mm");
+            if (!isDay) return t.ToString("M월 d일 HH:mm", CultureInfo.InvariantCulture);
             if (t >= periodStart.Date.AddDays(1) && t.TimeOfDay == TimeSpan.Zero) return "24:00";
-            return t.ToString("HH:mm");
+            return t.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
     }
 

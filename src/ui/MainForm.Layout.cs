@@ -326,7 +326,8 @@ namespace UsageTracker.Ui
             var row = (Row)item.Tag;
             if (row.Key == HiddenKey) return false;
             var b = item.GetBounds(ItemBoundsPortion.Entire);
-            int x0 = b.X + 4 + images.ImageSize.Width + 4;
+            int pad = ScalePx(4);
+            int x0 = b.X + pad + images.ImageSize.Width + pad;
             return x >= x0 && x <= x0 + StarWidth;
         }
 
@@ -357,10 +358,11 @@ namespace UsageTracker.Ui
             if (e.ColumnIndex == 0)
             {
                 int sz = images.ImageSize.Width;
+                int pad = ScalePx(4);
                 var img = icons.Get(row.Key, PathOf(row.Key));
-                if (img != null) e.Graphics.DrawImage(img, r.X + 4, r.Y + (r.Height - sz) / 2, sz, sz);
+                if (img != null) e.Graphics.DrawImage(img, r.X + pad, r.Y + (r.Height - sz) / 2, sz, sz);
                 // 아이콘 옆 별 자리: 즐겨찾기면 노란 별 (자리는 항상 비워 둬서 이름 줄이 맞는다)
-                var star = new Rectangle(r.X + sz + 8, r.Y, StarWidth, r.Height);
+                var star = new Rectangle(r.X + pad + sz + pad, r.Y, StarWidth, r.Height);
                 if (row.Favorite)
                     TextRenderer.DrawText(e.Graphics, "★", list.Font, star, theme.Dark ? Color.FromArgb(0xc9, 0x85, 0x00) : Color.FromArgb(0xed, 0xa1, 0x00),
                         TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);

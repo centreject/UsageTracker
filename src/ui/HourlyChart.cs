@@ -8,7 +8,7 @@ namespace UsageTracker.Ui
     /// <summary>
     /// 막대그래프 한 계열(전체 또는 선택한 앱). 기본은 시간대별(0–23시), SetBars로 날짜별·월별 추이에도 쓴다.
     /// </summary>
-    sealed class HourlyChart : Control
+    class HourlyChart : Control
     {
         double[] values = new double[24];
         readonly ToolTip tip = new ToolTip { InitialDelay = 0, ReshowDelay = 0, AutoPopDelay = 10000 };
@@ -70,6 +70,7 @@ namespace UsageTracker.Ui
             Caption = caption;
             BarColor = color;
             lastHour = -1;
+            tip.Hide(this);
             Invalidate();
         }
 
@@ -189,12 +190,17 @@ namespace UsageTracker.Ui
             }
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        int HitBar(Point p)
         {
             var plot = Plot;
-            int h = -1;
-            if (plot.Width > 0 && values.Length > 0 && e.X >= plot.Left && e.X < plot.Right && e.Y >= plot.Top - 4 && e.Y <= plot.Bottom)
-                h = Math.Min(values.Length - 1, (int)((e.X - plot.Left) / (plot.Width / values.Length)));
+            if (plot.Width > 0 && values.Length > 0 && p.X >= plot.Left && p.X < plot.Right && p.Y >= plot.Top - 4 && p.Y <= plot.Bottom)
+                return Math.Min(values.Length - 1, (int)((p.X - plot.Left) / (plot.Width / values.Length)));
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int h = HitBar(e.Location);
             if (h != lastHour)
             {
                 lastHour = h;
@@ -210,7 +216,9 @@ namespace UsageTracker.Ui
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Left && BarsClickable && lastHour >= 0 && BarClicked != null) BarClicked(lastHour);
+            if (e.Button != MouseButtons.Left || !BarsClickable || BarClicked == null) return;
+            int h = HitBar(e.Location);
+            if (h >= 0) BarClicked(h);
         }
     }
 }
