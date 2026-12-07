@@ -5,6 +5,10 @@
 
 ## [미출시]
 
+## [0.9.24] - 2026-12-07
+
+PR #12 (1.0.0 전 마감 정리). 사용자가 PR 시험 설치본으로 덮어 설치·통계 창 → 설정 → 제거(설치 폴더까지 지워짐)·다시 설치를 직접 확인. 가속 시험(12분) 통과
+
 ### 수정
 - 제거 후 빈 설치 폴더(`%LOCALAPPDATA%\Programs\UsageTracker`)가 남지 않도록 `installer/UsageTracker.iss`에 `Type: dirifempty; Name: "{app}"` 및 `usPostUninstall`에서 빈 설치 폴더를 최대 약 3초 동안 다시 지우도록 추가 (원인 미확인, 비어 있을 때만 지움)
 - 기록 삭제(`DeleteApps`)·전체 초기화(`ResetAll`) 시 `AudioMemory` 기억도 함께 비워 닫힌 소리 앱이 최대 2분 30초간 다시 기록되지 않도록 수정 (`Audio`, `Env`, `Tracker`)
