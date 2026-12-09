@@ -115,6 +115,7 @@ namespace UsageTracker
                 { "T59 연·주 보기 열린 구간·DST/시계 회귀 복구·모던 스탠바이 공백·일시정지 격리·인자/업데이트 상태", T59_HighAuditRegressions },
                 { "T60 설치 정보(설치 위치 비교·제거 명령 경로)", T60_InstallInfo },
                 { "T61 오디오 기억 초기화·공유 읽기 중 원자 교체·막대 클릭·로캘 무관 시각 표기", T61_Pre100Polish },
+                { "T62 같은 exe 이름의 다른 앱 기록 (앱 ID 충돌)", T62_AppIdCollision },
             };
             foreach (var kv in tests)
             {

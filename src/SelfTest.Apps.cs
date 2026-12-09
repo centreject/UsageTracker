@@ -357,5 +357,45 @@ namespace UsageTracker
             try { a(); return null; }
             catch (Exception ex) { return ex; }
         }
+
+        static void T62_AppIdCollision()
+        {
+            // 서로 다른 앱(메모장·명령 프롬프트)을 같은 이름 tool.exe로 두 폴더에 둔다
+            string dir = NewDir();
+            string sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string a = Path.Combine(dir, "a"), b = Path.Combine(dir, "b"), c = Path.Combine(dir, "c");
+            foreach (var d in new[] { a, b, c }) Directory.CreateDirectory(d);
+            string pa = Path.Combine(a, "tool.exe"), pb = Path.Combine(b, "tool.exe"), pc = Path.Combine(c, "tool.exe");
+            File.Copy(Path.Combine(sys, "notepad.exe"), pa);
+            File.Copy(Path.Combine(sys, "cmd.exe"), pb);
+            File.Copy(Path.Combine(sys, "notepad.exe"), pc);   // 같은 앱의 다른 폴더 (버전 폴더 흉내)
+            string log = Path.Combine(dir, AppResolver.CollisionFile);
+
+            var r = new AppResolver(new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase), dir);
+            True("같은 ID로 합쳐짐 (기존 동작 유지)", r.Register(pa, 0, 0) == "tool.exe" && r.Register(pb, 0, 0) == "tool.exe");
+            r.Register(pc, 0, 0);
+            r.Register(pb, 0, 0);
+            var lines = File.Exists(log) ? File.ReadAllLines(log, Encoding.UTF8) : new string[0];
+            True("이름이 다른 앱만 한 줄 (실제 " + lines.Length + "줄)", lines.Length == 1
+                && lines[0].Split('\t').Length == 6 && lines[0].Contains(pb) && lines[0].Contains(pa));
+
+            // 다시 시작해도 같은 충돌은 또 적지 않는다
+            var r2 = new AppResolver(new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase)
+                { { "tool.exe", new AppInfo { Id = "tool.exe", Name = r.NameOf("tool.exe"), Path = pa } } }, dir);
+            r2.Register(pb, 0, 0);
+            True("재시작 뒤 중복 기록 없음", File.ReadAllLines(log, Encoding.UTF8).Length == 1);
+
+            // 앱 기록 삭제: 그 앱의 충돌 줄만 지운다 (다른 앱 줄은 남김)
+            File.AppendAllText(log, "2026-12-01 00:00:00\tother.exe\tC:\\x\\other.exe\tX\tC:\\y\\other.exe\tY\r\n", new UTF8Encoding(false));
+            DataMaintenance.DeleteApps(dir, new[] { "TOOL.exe" });
+            var left = File.ReadAllLines(log, Encoding.UTF8);
+            True("기록 삭제한 앱의 충돌 줄만 지움", left.Length == 1 && left[0].Split('\t')[1] == "other.exe");
+            DataMaintenance.DeleteApps(dir, new[] { "other.exe" });
+            True("충돌 줄이 모두 지워지면 파일도 지움", !File.Exists(log));
+
+            File.AppendAllText(log, "2026-12-01 00:00:00\tother.exe\tC:\\x\\other.exe\tX\tC:\\y\\other.exe\tY\r\n", new UTF8Encoding(false));
+            DataMaintenance.ResetAll(dir);
+            True("전체 초기화가 충돌 기록도 지움", !File.Exists(log));
+        }
     }
 }

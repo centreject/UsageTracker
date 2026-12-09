@@ -109,7 +109,7 @@ namespace UsageTracker
                 }
 
                 var writer = new SessionWriter(dataDir);
-                var resolver = new AppResolver(writer.LoadAppInfo());
+                var resolver = new AppResolver(writer.LoadAppInfo(), dataDir);
                 tracker = new Tracker(new RealEnv(resolver), writer);
                 tracker.IdleThresholdMs = idleSecOverride == 0 ? int.MaxValue
                     : (idleSecOverride > 0 ? idleSecOverride : settings.IdleMinutes * 60) * 1000;
