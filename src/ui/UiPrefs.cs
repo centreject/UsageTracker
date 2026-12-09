@@ -7,13 +7,24 @@ using System.Text;
 namespace UsageTracker.Ui
 {
     /// <summary>
-    /// 통계 창이 기억할 것 (ui.ini, 화면 모드만 씀): 창 위치·크기·최대화, 목록/상세 경계, 기간 탭, 정렬, 필터.
+    /// 통계 창이 기억할 것 (ui.ini, 화면 모드만 씀): 창 위치·크기·최대화, 목록/상세 경계, 기간 탭, 정렬, 필터, 목록 글자 크기.
     /// 기간 자체(어느 날짜)는 기억하지 않고 항상 오늘을 연다.
     /// </summary>
     sealed class UiPrefs
     {
         public int X = int.MinValue, Y = int.MinValue, W, H, Split, Period, SortCol = 1;
         public bool Maximized, SortAsc, ShowHidden, FavOnly, ShowRunning;
+        /// <summary>앱 목록 글자 크기(%). Ctrl+휠로 바꾼다.</summary>
+        public int ListZoom = 100;
+
+        public const int MinZoom = 80, MaxZoom = 200, ZoomStep = 10;
+
+        /// <summary>목록 글자 크기를 범위 안의 10% 단위로 맞춘다.</summary>
+        public static int ClampZoom(int z)
+        {
+            z = (int)Math.Round(z / (double)ZoomStep) * ZoomStep;
+            return Math.Max(MinZoom, Math.Min(MaxZoom, z));
+        }
 
         public bool HasBounds { get { return X != int.MinValue && W > 0 && H > 0; } }
 
@@ -37,6 +48,7 @@ namespace UsageTracker.Ui
                 p.ShowHidden = Int(d, "showHidden", 0) == 1;
                 p.FavOnly = Int(d, "favOnly", 0) == 1;
                 p.ShowRunning = Int(d, "showRunning", 0) == 1;
+                p.ListZoom = ClampZoom(Int(d, "listZoom", 100));
             }
             catch { }
             return p;
@@ -58,6 +70,7 @@ namespace UsageTracker.Ui
                 add("maximized", Maximized ? 1 : 0); add("split", Split); add("period", Period);
                 add("sortCol", SortCol); add("sortAsc", SortAsc ? 1 : 0);
                 add("showHidden", ShowHidden ? 1 : 0); add("favOnly", FavOnly ? 1 : 0); add("showRunning", ShowRunning ? 1 : 0);
+                add("listZoom", ListZoom);
                 AtomicFile.WriteAllText(PathOf(dataDir), sb.ToString());
             }
             catch (Exception ex) { ErrorLog.Write("ui-prefs", ex); }

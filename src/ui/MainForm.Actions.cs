@@ -262,6 +262,13 @@ namespace UsageTracker.Ui
             else if (e.KeyCode == Keys.F2 && list.Focused) { Rename(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Left) { MovePeriod(-1); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Right) { MovePeriod(1); e.Handled = true; }
+            // 목록 글자 크기: Ctrl+0 기본, Ctrl+= / Ctrl+- 한 단계 (검색칸에서는 글자 편집이 우선)
+            else if (e.Control && !e.Alt && !(ActiveControl is TextBox) && (e.KeyCode == Keys.D0 || e.KeyCode == Keys.NumPad0))
+            { SetListZoom(100); e.Handled = e.SuppressKeyPress = true; }
+            else if (e.Control && !e.Alt && !(ActiveControl is TextBox) && (e.KeyCode == Keys.Oemplus || e.KeyCode == Keys.Add))
+            { SetListZoom(listZoom + UiPrefs.ZoomStep); e.Handled = e.SuppressKeyPress = true; }
+            else if (e.Control && !e.Alt && !(ActiveControl is TextBox) && (e.KeyCode == Keys.OemMinus || e.KeyCode == Keys.Subtract))
+            { SetListZoom(listZoom - UiPrefs.ZoomStep); e.Handled = e.SuppressKeyPress = true; }
             // Z (Ctrl+Z도): 타임라인 확대 한 단계 되돌리기. 검색칸에 글자를 칠 때는 빼고
             else if (e.KeyCode == Keys.Z && !e.Alt && !e.Shift && !(ActiveControl is TextBox) && period == Period.Day && timeline.Visible)
             {
