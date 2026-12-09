@@ -8,12 +8,13 @@
 param([string]$Data = (Join-Path $env:LOCALAPPDATA 'UsageTracker'), [string]$Since = '', [string]$Version = '')
 $file = Join-Path $Data 'health.tsv'
 if (-not (Test-Path $file)) { "No health.tsv yet."; return }
+$seq = 0
 $all = Import-Csv $file -Delimiter "`t" | ForEach-Object {
-    [pscustomobject]@{ Time = [datetime]$_.time; Event = $_.event; Version = $_.version; Pid = [int]$_.pid
+    [pscustomobject]@{ Seq = ($seq++); Time = [datetime]$_.time; Event = $_.event; Version = $_.version; Pid = [int]$_.pid
         Ws = [double]$_.wsMB; Commit = [double]$_.commitMB; Cpu = [double]$_.cpuSec; Writes = [double]$_.writeOps; Handles = [int]$_.handles } }
 if ($Since) { $all = $all | Where-Object { $_.Time -ge [datetime]$Since } }
 if ($Version) { $all = $all | Where-Object { $_.Version -eq $Version } }
-$all = @($all | Sort-Object Time)
+$all = @($all | Sort-Object Time, Seq)
 if ($all.Count -lt 2) { "Not enough rows yet ($($all.Count))."; return }
 $err = Join-Path $Data 'error.log'
 $errLines = @()
@@ -21,12 +22,23 @@ if (Test-Path $err) { $errLines = @(Get-Content $err -Encoding UTF8) }
 
 function Report($rows, $label, $nextStart) {
     $awake = 0.0; $cpu = 0.0; $writes = 0.0
+    $inSleep = ($rows[0].Event -eq 'suspend')
     for ($i = 1; $i -lt $rows.Count; $i++) {
         $a = $rows[$i - 1]; $b = $rows[$i]
-        if ($a.Pid -ne $b.Pid -or $a.Event -in 'suspend', 'stop', 'logoff') { continue }   # gap: sleep, shutdown, restart
+        if ($a.Pid -ne $b.Pid -or $a.Event -in 'stop', 'logoff' -or $b.Event -eq 'start') {
+            $inSleep = ($b.Event -eq 'suspend')
+            continue   # gap: shutdown or restart
+        }
+        if ($inSleep) {
+            if ($b.Event -in 'resume', 'stop', 'logoff') { $inSleep = $false }
+            continue   # gap: sleep (ignore any hour rows logged before resume)
+        }
+        if ($b.Event -eq 'resume') { continue }   # gap: resume without prior suspend in window (-Since)
         $sec = ($b.Time - $a.Time).TotalSeconds
-        if ($sec -le 0) { continue }
-        $awake += $sec; $cpu += ($b.Cpu - $a.Cpu); $writes += ($b.Writes - $a.Writes)
+        if ($sec -gt 0) {
+            $awake += $sec; $cpu += ($b.Cpu - $a.Cpu); $writes += ($b.Writes - $a.Writes)
+        }
+        if ($b.Event -eq 'suspend') { $inSleep = $true }
     }
     $hours = $awake / 3600
     $cpuPct = if ($awake -gt 0) { $cpu / $awake * 100 } else { 0 }
