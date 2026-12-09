@@ -217,6 +217,18 @@ namespace UsageTracker.Ui
                 if (IsOnStar(hit.Item, e.X)) ToggleFavorite(new List<string> { ((Row)hit.Item.Tag).Key });
             };
             list.SmallImageList = images;
+            // Ctrl+휠: 목록 글자 크기 (넓은 화면·전체 화면에서 글자가 작다는 피드백). 이때는 목록을 굴리지 않는다
+            list.MouseWheel += (s, e) =>
+            {
+                if ((ModifierKeys & Keys.Control) == 0) { wheelAccum = 0; return; }
+                var he = e as HandledMouseEventArgs;
+                if (he != null) he.Handled = true;
+                wheelAccum += e.Delta;
+                int steps = wheelAccum / 120;
+                if (steps == 0) return;
+                wheelAccum -= steps * 120;
+                SetListZoom(listZoom + steps * UiPrefs.ZoomStep);
+            };
             new ListFiller(list, () => theme.Back);   // 마지막 줄 아래로 열 구분선이 내려가지 않게
             list.BackColor = theme.Back;
             list.ForeColor = theme.Text;
@@ -240,7 +252,7 @@ namespace UsageTracker.Ui
             // 머리글에 마우스를 올리면 열의 뜻 (활성·실행 시간 차이와 "–"의 뜻)
             var headerTips = new HeaderTips(list, new[]
             {
-                "선택한 줄을 한 번 더 누르면 선택이 풀리고, 빠르게 두 번 누르면 이름을 바꿀 수 있습니다.\n아이콘 오른쪽 별 자리를 누르면 즐겨찾기에 넣거나 뺍니다.",
+                "선택한 줄을 한 번 더 누르면 선택이 풀리고, 빠르게 두 번 누르면 이름을 바꿀 수 있습니다.\n아이콘 오른쪽 별 자리를 누르면 즐겨찾기에 넣거나 뺍니다.\nCtrl+휠로 목록 글자 크기를 바꿉니다 (Ctrl+0: 기본 크기).",
                 "활성 시간: 앱 창을 맨 앞에 두고 실제로 쓴 시간입니다.\n입력이 없으면(자리 비움) 세지 않지만, 소리가 나거나 전체 화면이면 셉니다.",
                 "실행 시간: 앱 창이 열려 있거나 소리를 내던 시간입니다. 자리 비움 중에도 셉니다.\n'–'는 실행 시간을 세지 않는 항목입니다 (Windows 탐색기·바탕화면은 늘 켜져 있어 활성 시간만 셉니다).",
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
@@ -316,7 +328,9 @@ namespace UsageTracker.Ui
                         (e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left);
             var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
             string text = e.Header.Text + (e.ColumnIndex == sortCol ? (sortAsc ? " ▲" : " ▼") : "");
-            TextRenderer.DrawText(e.Graphics, text, e.ColumnIndex == sortCol ? boldFont : Font, r, theme.Subtle, flags);
+            // 머리글도 목록 글자 크기(Ctrl+휠)를 따른다 (머리글 높이는 목록 글꼴에 맞춰 Windows가 바꾼다)
+            Font f = e.ColumnIndex == sortCol ? (listBoldFont ?? boldFont) : (listFont ?? Font);
+            TextRenderer.DrawText(e.Graphics, text, f, r, theme.Subtle, flags);
         }
 
         int StarWidth { get { return images.ImageSize.Width; } }
@@ -359,7 +373,7 @@ namespace UsageTracker.Ui
             {
                 int sz = images.ImageSize.Width;
                 int pad = ScalePx(4);
-                var img = icons.Get(row.Key, PathOf(row.Key));
+                var img = ListIcons.Get(row.Key, PathOf(row.Key));
                 if (img != null) e.Graphics.DrawImage(img, r.X + pad, r.Y + (r.Height - sz) / 2, sz, sz);
                 // 아이콘 옆 별 자리: 즐겨찾기면 노란 별 (자리는 항상 비워 둬서 이름 줄이 맞는다)
                 var star = new Rectangle(r.X + pad + sz + pad, r.Y, StarWidth, r.Height);

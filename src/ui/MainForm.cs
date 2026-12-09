@@ -78,6 +78,11 @@ namespace UsageTracker.Ui
         DateTime todaySeen = DateTime.Today;
         readonly Timer refreshTimer = new Timer { Interval = 60000 };
         Font titleFont, boldFont;
+        // 앱 목록 글자 크기 (Ctrl+휠). 글꼴·아이콘·열 너비를 함께 키운다
+        int listZoom = 100;
+        Font listFont, listBoldFont;   // 목록 글꼴과 정렬 중인 머리글용 굵은 글꼴
+        int baseIconSize;   // 100%일 때 아이콘 크기 (배율 반영)
+        int wheelAccum;     // 터치패드처럼 휠 값이 잘게 올 때 한 칸(120)이 모이면 바꾼다
 
         /// <summary>처음 보여 줄 기간(0=일 1=주 2=월 3=년, -1=저장값 사용)과 선택할 앱. 화면 확인용 (--view=, --select=).</summary>
         public int InitialView = -1;
@@ -101,9 +106,9 @@ namespace UsageTracker.Ui
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            int iconSize = ScalePx(16);
-            icons = new IconCache(iconSize);
-            images.ImageSize = new Size(iconSize, iconSize);
+            baseIconSize = ScalePx(16);
+            icons = new IconCache(baseIconSize);
+            images.ImageSize = new Size(baseIconSize, baseIconSize);
 
             BuildLayout();
             BuildMenu();
@@ -142,8 +147,11 @@ namespace UsageTracker.Ui
                 images.Dispose();
                 menu.Dispose();
                 if (icons != null) icons.Dispose();
+                if (listIcons != null) listIcons.Dispose();
                 if (titleFont != null) titleFont.Dispose();
                 if (boldFont != null) boldFont.Dispose();
+                if (listFont != null) listFont.Dispose();
+                if (listBoldFont != null) listBoldFont.Dispose();
             };
             // 지난번 창 상태 (위치·크기·탭·정렬·필터). 화면 밖이면 무시
             prefs = UiPrefs.Load(dataDir);
@@ -162,6 +170,7 @@ namespace UsageTracker.Ui
             sortCol = prefs.SortCol;
             sortAsc = prefs.SortAsc;
             if (sortCol == 2 && !prefs.ShowRunning) { sortCol = 1; sortAsc = false; }   // 숨긴 열로 정렬돼 있지 않게
+            SetListZoom(prefs.ListZoom);
             FormClosing += (s, e) => { if (!uninstalled) SavePrefs(); };
 
             Load += (s, e) =>
@@ -206,6 +215,7 @@ namespace UsageTracker.Ui
             prefs.ShowHidden = showHidden;
             prefs.FavOnly = favOnly;
             prefs.ShowRunning = showRunning;
+            prefs.ListZoom = listZoom;
             prefs.Save(dataDir);
         }
 
@@ -231,16 +241,70 @@ namespace UsageTracker.Ui
             finally { fittingColumns = false; }
             runningColWidth = (int)Math.Round(runningColWidth * r);
             ratioColWidth = (int)Math.Round(ratioColWidth * r);
-            int iconSize = (int)Math.Round(16 * newDpi / 96.0);
+            baseIconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;
-            icons = new IconCache(iconSize);
-            images.ImageSize = new Size(iconSize, iconSize);
+            icons = new IconCache(baseIconSize);
+            ApplyListIcons();
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
             RefreshData();
             if (oldIcons != null) oldIcons.Dispose();
             if (oldTitle != null) oldTitle.Dispose();
             if (oldBold != null) oldBold.Dispose();
+            // 목록 글꼴은 창 글꼴을 바탕으로 만들므로, WinForms가 창 글꼴을 새 배율에 맞춘 뒤 다시 만든다
+            if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) { ApplyListFont(); FitNameColumn(); list.Invalidate(); } }));
         }
+
+        /// <summary>앱 목록 글자 크기를 바꾼다 (80–200%, 10% 단위). 열 너비도 같은 비율로 키우거나 줄인다.</summary>
+        void SetListZoom(int zoom)
+        {
+            zoom = UiPrefs.ClampZoom(zoom);
+            if (zoom == listZoom && listFont != null) return;
+            double r = (double)zoom / listZoom;
+            listZoom = zoom;
+            ApplyListFont();
+            ApplyListIcons();
+            if (r != 1)
+            {
+                fittingColumns = true;
+                try
+                {
+                    for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
+                }
+                finally { fittingColumns = false; }
+                runningColWidth = (int)Math.Round(runningColWidth * r);
+                ratioColWidth = (int)Math.Round(ratioColWidth * r);
+            }
+            ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
+            FitNameColumn();
+            list.Invalidate();
+        }
+
+        void ApplyListFont()
+        {
+            var old = listFont; var oldBold = listBoldFont;
+            listFont = new Font(Font.FontFamily, Font.Size * listZoom / 100f, Font.Style);
+            listBoldFont = new Font(listFont, FontStyle.Bold);
+            list.Font = listFont;
+            ratioTextWidth = 0;
+            if (list.IsHandleCreated) list.Invalidate(true);   // 머리글도 다시 그린다
+            if (old != null) old.Dispose();
+            if (oldBold != null) oldBold.Dispose();
+        }
+
+        /// <summary>아이콘(과 줄 높이를 정하는 ImageList)을 목록 글자 크기에 맞춘다.</summary>
+        /// 상세 패널·타임라인·앱 색 계산이 쓰는 icons는 그대로 두고, 100%가 아닐 때만 목록 전용 캐시를 따로 둔다
+        /// (같은 캐시의 크기를 바꾸면 아이콘에서 뽑는 앱 색이 달라질 수 있다).
+        void ApplyListIcons()
+        {
+            int size = Math.Max(8, (int)Math.Round(baseIconSize * listZoom / 100.0));
+            var old = listIcons;
+            listIcons = size == baseIconSize ? null : new IconCache(size);
+            if (images.ImageSize.Width != size) images.ImageSize = new Size(size, size);
+            if (old != null) old.Dispose();
+        }
+
+        IconCache listIcons;
+        IconCache ListIcons { get { return listIcons ?? icons; } }
 
     }
 }
