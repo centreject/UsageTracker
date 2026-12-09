@@ -32,7 +32,26 @@ namespace UsageTracker
                 }
                 if (removed != before) AtomicFile.WriteAllText(f, sb.ToString());
             }
+            DeleteCollisionRows(dir, set);
             return removed;
+        }
+
+        /// <summary>지운 앱의 앱 ID 충돌 기록(경로·이름)도 지운다. 지운 앱의 흔적이 남지 않게. 지운 줄 수는 위 결과에 넣지 않는다.</summary>
+        static void DeleteCollisionRows(string dir, HashSet<string> ids)
+        {
+            string f = Path.Combine(dir, AppResolver.CollisionFile);
+            if (!File.Exists(f)) return;
+            var sb = new StringBuilder();
+            bool changed = false;
+            foreach (var line in AtomicFile.ReadLinesShared(f))
+            {
+                var p = line.Split('\t');
+                if (p.Length >= 2 && ids.Contains(p[1])) { changed = true; continue; }
+                sb.Append(line).Append("\r\n");
+            }
+            if (!changed) return;
+            if (sb.Length == 0) File.Delete(f);
+            else AtomicFile.WriteAllText(f, sb.ToString());
         }
 
         /// <summary>앱별 구간(활성·실행)인지. PC 켜짐·사용 구간은 앱과 무관해서 지우지 않는다.</summary>
