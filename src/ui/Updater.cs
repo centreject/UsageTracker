@@ -182,7 +182,7 @@ namespace UsageTracker.Ui
         /// 해시 파일 내용을 확인한다: 서명이 공개키와 맞고, 첫 칸이 SHA-256 값이며, 파일 이름 칸이 있으면 zip 이름과 같아야 한다.
         /// 맞으면 해시 값(16진수)을, 아니면 예외를 던진다.
         /// </summary>
-        internal static string CheckSignedHash(byte[] shaFile, string signature, string zipName, string publicKeyXml = UpdateKey.PublicKeyXml)
+        internal static string CheckSignedHash(byte[] shaFile, string signature, string zipName, string publicKeyXml = null)
         {
             if (!UpdateKey.Verify(shaFile, signature, publicKeyXml))
                 throw new Exception("업데이트 파일의 서명이 맞지 않습니다.");
