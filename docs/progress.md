@@ -1,12 +1,12 @@
 # 진행 상황 (작업 이어받기용)
 
-마지막 갱신: 2026-12-09. 대화 맥락을 압축한 뒤에도 이 문서만 보고 이어서 진행할 수 있게 정리한다.
+마지막 갱신: 2026-12-10. 대화 맥락을 압축한 뒤에도 이 문서만 보고 이어서 진행할 수 있게 정리한다.
 
 ## 프로젝트 한눈에
 
 - Windows 프로그램 사용 시간 기록 앱. C# / .NET Framework 4.8, 내장 `csc.exe`로 빌드 (`.\build.ps1` → `bin\UsageTracker.exe`)
 - 하나의 exe, 두 모드: **기록 모드**(트레이 상주, WinForms 미로드, 메모리 목표 6MB 이하) / **화면 모드** `--ui`(통계 창, 닫으면 프로세스 종료)
-- 저장소: https://github.com/centreject/UsageTracker (Public). 버전 규칙: SemVer `0.<단계>.<수정>`, 단계마다 태그 + GitHub 사전 릴리스(zip 첨부), CHANGELOG.md·VERSION 갱신
+- 저장소: https://github.com/centreject/UsageTracker (Public). 버전 규칙: SemVer (1.0.0부터 정식 릴리스, 고침은 셋째 자리·기능 추가는 둘째 자리), CHANGELOG.md·VERSION 갱신
 - 기획 문서(설계·결정 기록): https://claude.ai/artifact/41et4rPaTYw789oRgPpZNt
 - 수동 테스트 목록: [manual-tests.md](manual-tests.md)
 - 데이터: `%LOCALAPPDATA%\UsageTracker\` (sessions-YYYY-MM.tsv, appinfo.tsv, apps.tsv, groups.tsv, settings.ini, ui.ini, health.tsv, error.log, appid-collisions.tsv — 같은 exe 이름의 다른 앱이 보일 때만 생김. 1.0 뒤 앱 ID 규칙을 바꿀지 이 파일로 판단)
@@ -54,7 +54,7 @@
   - 자동 시작: HKCU Run + Explorer\StartupApproved\Run 등록, 작업 관리자 시작 앱에 "사용"으로 보임. 시작 메뉴 바로가기 "사용 시간 기록"(--ui)
 - **v0.8.5 측정 결과 (3.4시간, 2026-11-27 사용자 결정으로 여기서 마침)**: 메모리 최대 4.7MB, CPU 0.03%, 디스크 쓰기 18.1회/시간, 오류 0, 비정상 재시작 0, 절전·복귀 5회 정상, 핸들 375→372(늘지 않음). 모두 통과
 - **측정 방식 바꿈 (2026-11-27)**: 버전마다 24시간 전용 측정을 하지 않는다. 기록 모드는 평소에도 `health.tsv`에 1시간마다·시작/종료/절전/복귀 때 자원을 적으므로, 설치 뒤 평소처럼 쓰고 나중에 `.\tools\health-report.ps1`(버전별로 나눠 판정)로 본다. 측정 중이라고 설치본을 못 건드리는 제약 없음. 오래 켜 둘 때 누수는 릴리스 전 가속 시험(`tools\soak.ps1`)으로 본다 → 아래 "릴리스 전 확인 기준"
-- 자체 시험: `.\tools\selftest.ps1` → 62개 시험·390개 확인 모두 통과. CI(GitHub Actions)도 빌드+자체 시험 통과
+- 자체 시험: `.\tools\selftest.ps1` → 63개 시험·404개 확인 모두 통과. CI(GitHub Actions)도 빌드+자체 시험 통과
 - 맥 버전: 사용자에게 맥이 없어 보류 (2026-11-30). 하게 되면 Swift 메뉴 막대 앱으로 새로 만들고 기록 형식·규칙·시험 시나리오를 가져가는 방향
 
 ## ⚠ 2026-11-27 발견: Claude 앱 안에서 실행한 프로세스는 가상화된다
