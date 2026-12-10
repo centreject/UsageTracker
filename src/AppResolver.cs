@@ -26,6 +26,8 @@ namespace UsageTracker
             "lockapp.exe", "startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe",
             "shellexperiencehost.exe", "shellhost.exe", "textinputhost.exe", "logonui.exe",
             "consent.exe", "dwm.exe", "csrss.exe", "winlogon.exe",
+            // 예약 작업 호스트: 가끔 보이는 창을 띄워 실행 시간에 잡히지만 사용자가 쓰는 앱이 아니다
+            "taskhostw.exe",
             // UWP 틀: 안쪽 앱을 찾으면 그 앱으로 바뀌고, 못 찾을 때(앱이 막 뜨는 중)만 여기 걸린다
             "applicationframehost.exe"
         };
@@ -202,7 +204,7 @@ namespace UsageTracker
             }
             if (byPath.TryGetValue(path, out a)) return a.Id;
 
-            string id = System.IO.Path.GetFileName(path).ToLowerInvariant();
+            string id = IdOf(path);
             if (!known.TryGetValue(id, out a))
             {
                 a = new AppInfo { Id = id, Name = ReadName(path), Path = path, FirstSeen = DateTime.Now };
@@ -255,6 +257,21 @@ namespace UsageTracker
         }
 
         static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
+
+        /// <summary>
+        /// 앱 ID: exe 파일명 소문자. 실행 중에 이름만 바뀐 옛 실행 파일(자체 업데이트가 남기는 "X.exe.old",
+        /// "X.exe.20261209141236.old")은 원래 이름 "x.exe"로 본다. 그러지 않으면 업데이트 직후 열려 있던 통계 창이 다른 앱으로 기록된다.
+        /// </summary>
+        internal static string IdOf(string path)
+        {
+            string name = System.IO.Path.GetFileName(path).ToLowerInvariant();
+            if (name.EndsWith(".old", StringComparison.Ordinal))
+            {
+                int exe = name.IndexOf(".exe.", StringComparison.Ordinal);
+                if (exe > 0) return name.Substring(0, exe + 4);
+            }
+            return name;
+        }
 
         /// <summary>실행기 exe(java·python 등)는 실행 대상별 ID: "python.exe:bot.py". 대상을 못 찾으면 null (exe 단위로 기록).</summary>
         string RegisterHost(string hostPath, string exeName, uint pid, long createTime)

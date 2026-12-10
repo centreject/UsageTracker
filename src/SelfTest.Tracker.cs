@@ -638,5 +638,61 @@ namespace UsageTracker
 
             t.Shutdown();
         }
+
+        static void T63_HeldActiveOnSwitchWithoutInput()
+        {
+            // 1) 입력 없이 창이 바뀐 뒤 자리 비움: 바뀌기 전 앱도 마지막 입력 시각(100초)까지만
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(100);
+            TicksTo(env, t, 170);
+            env.T = 178; env.Fg = "b.exe"; t.OnForeground((IntPtr)1);   // 알림 창이 앞으로 (입력 없음)
+            TicksTo(env, t, 480);                                       // 420초 주기에서 자리 비움
+            True("자리 비움 상태", t.IsIdle);
+            t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("바뀌기 전 앱은 마지막 입력까지", 100, Get(s.Active, "a.exe"));
+            Near("입력 없이 앞으로 온 앱은 0", 0, Get(s.Active, "b.exe"));
+            Near("PC 사용도 마지막 입력까지", 100, s.PcUsed);
+
+            // 2) 입력 없이 창이 바뀌고 저장한 뒤 입력이 돌아옴: 그대로 한 번만 쓴다
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(100);
+            TicksTo(env, t, 170);
+            env.T = 178; env.Fg = "b.exe"; t.OnForeground((IntPtr)1);
+            TicksTo(env, t, 190); t.Flush();                            // 보류 중 저장
+            env.At(200);                                                // 입력 복귀
+            TicksTo(env, t, 300); t.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("입력이 돌아오면 바뀌기 전 앱은 그대로", 178, Get(s.Active, "a.exe"));
+            Near("바뀐 뒤 앱", 122, Get(s.Active, "b.exe"));
+            Near("PC 사용", 300, s.PcUsed);
+
+            // 3) 마지막 입력 직후(30초 미만)의 창 바뀜은 보류하지 않는다 (작은 차이는 기존대로)
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(100);
+            env.T = 110; env.Fg = "b.exe"; t.OnForeground((IntPtr)1);
+            TicksTo(env, t, 480);
+            t.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("30초 안의 창 바뀜은 바로 기록", 110, Get(s.Active, "a.exe"));
+
+            // 4) 보류 중 앱 기록 삭제: 보류분도 버린다
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(100);
+            env.T = 178; env.Fg = "b.exe"; t.OnForeground((IntPtr)1);
+            t.DeleteApps(new[] { "a.exe" });
+            env.At(200); TicksTo(env, t, 300); t.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("삭제한 앱은 보류분도 남지 않음", 0, Get(s.Active, "a.exe"));
+
+            // 5) 자체 업데이트가 남긴 옛 실행 파일 이름은 원래 앱 ID로
+            True("X.exe.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.old") == "usagetracker.exe");
+            True("X.exe.<시각>.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.20261209141236.old") == "usagetracker.exe");
+            True("다른 이름은 그대로", AppResolver.IdOf(@"C:\p\Setup.EXE") == "setup.exe" && AppResolver.IdOf(@"C:\p\notes.old") == "notes.old");
+        }
     }
 }
