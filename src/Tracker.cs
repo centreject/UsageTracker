@@ -36,6 +36,14 @@ namespace UsageTracker
         HashSet<string> excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // 기록하지 않을 앱 ID
         DateTime usedDay; double usedTodayClosed;   // 트레이 툴팁용: 오늘 닫힌 PC 사용(U) 시간 합계
 
+        // 입력 없이 맨 앞 창이 바뀌어(알림 창이 앞으로 오는 등) 닫힌 활성 구간. 바로 쓰면 뒤이어 자리 비움이 됐을 때
+        // 마지막 입력 시각까지 되감지 못하므로, 입력이 돌아오면 그대로, 자리 비움이 되면 마지막 입력 시각까지만 쓴다.
+        sealed class Held { public Segment Seg; public long EndTs; }
+        readonly List<Held> held = new List<Held>();
+
+        /// <summary>마지막 입력 뒤 이만큼 지난 뒤의 창 바뀜에서만 활성 구간을 보류한다 (그보다 짧은 차이는 무시할 만하다).</summary>
+        public const int HoldWithoutInputMs = 30 * 1000;
+
         public int IdleThresholdMs = 5 * 60 * 1000;
         public int TickIntervalMs = 60 * 1000;
 
@@ -201,6 +209,7 @@ namespace UsageTracker
             long ts = env.Ts();
             bool cut = CutMissedGap(ts, env.Now());
             lastAliveTs = ts;
+            SettleHeld(ts);
             if (paused || locked || suspended)
             {
                 // 일시정지·잠금·절전 중에는 앱 판별(appinfo.tsv 등록 포함)을 수행하지 않는다
@@ -242,6 +251,7 @@ namespace UsageTracker
 
         void ApplyLock(bool value)
         {
+            CommitHeld();   // 잠금·화면 꺼짐은 PC 사용(U)도 그 시각에 끝나므로 보류분은 그대로 쓴다
             idle = false;
             ClearException();
             activeFloorTs = env.Ts();
@@ -255,6 +265,7 @@ namespace UsageTracker
         {
             if (suspended == value) return false;
             if (value) CutMissedGap(env.Ts(), env.Now());
+            if (value) CommitHeld();
             suspended = value;
             idle = false;
             ClearException();
@@ -281,6 +292,7 @@ namespace UsageTracker
             long ts = env.Ts();
             CutMissedGap(ts, env.Now());
             lastAliveTs = ts;
+            CommitHeld();
             paused = minutes != 0;
             pauseUntil = minutes > 0 ? env.Now().AddMinutes(minutes) : DateTime.MaxValue;
             activeFloorTs = ts;
@@ -357,6 +369,7 @@ namespace UsageTracker
             }
 
             SplitAtMidnight(now);
+            SettleHeld(ts);
 
             if (suspended) return;
 
@@ -451,6 +464,7 @@ namespace UsageTracker
             // 영상 시청(소리·전체 화면 예외) 뒤 재생이 끝나 자리 비움이 됐을 때, 시청 시간까지 되감아 지우지 않는다
             if (lastExceptionTs > at) at = Math.Min(lastExceptionTs, ts);
             ClearException();
+            CommitHeld(at);   // 입력 없이 창이 바뀌어 보류한 구간도 마지막 입력 시각까지만
             if (active != null) { Close(active, Math.Max(at, active.StartTs)); active = null; }
             if (used != null) { Close(used, Math.Max(at, used.StartTs)); used = null; }
         }
@@ -510,7 +524,11 @@ namespace UsageTracker
             string want = ActiveAllowed ? (watchApp ?? fgApp) : null;
             if (active != null && !string.Equals(active.AppId, want, StringComparison.OrdinalIgnoreCase))
             {
-                Close(active, ts);
+                // 활성이 허용된 채 앱만 바뀌었는데 한동안 입력이 없었다면(입력 없는 창 바뀜) 보류한다
+                if (ActiveAllowed && watchApp == null && env.IdleMs() >= HoldWithoutInputMs)
+                    held.Add(new Held { Seg = active, EndTs = ts });
+                else
+                    Close(active, ts);
                 active = null;
             }
             if (active == null && want != null)
@@ -549,6 +567,7 @@ namespace UsageTracker
 
         void CloseBefore(long cut)
         {
+            CommitHeld(cut);
             ClearException();
             if (active != null && active.StartTs <= cut) { Close(active, cut); active = null; }
             if (used != null && used.StartTs <= cut) { Close(used, cut); used = null; }
@@ -558,8 +577,33 @@ namespace UsageTracker
             foreach (var id in toClose) { Close(running[id], cut); running.Remove(id); }
         }
 
+        /// <summary>보류한 활성 구간 가운데 그 뒤에 입력이 있었던 것은 그대로 쓴다.</summary>
+        void SettleHeld(long ts)
+        {
+            if (held.Count == 0) return;
+            long lastInputTs = ts - Clock.MsToTs(env.IdleMs());
+            while (held.Count > 0 && held[0].EndTs <= lastInputTs)
+            {
+                Close(held[0].Seg, held[0].EndTs);
+                held.RemoveAt(0);
+            }
+        }
+
+        /// <summary>보류한 활성 구간을 모두 쓴다. cutTs를 주면(자리 비움) 그 시각 뒤는 자른다.</summary>
+        void CommitHeld(long? cutTs = null)
+        {
+            foreach (var h in held)
+            {
+                long end = h.EndTs;
+                if (cutTs.HasValue && cutTs.Value < end) end = Math.Max(cutTs.Value, h.Seg.StartTs);
+                Close(h.Seg, end);
+            }
+            held.Clear();
+        }
+
         void CloseAll(long ts)
         {
+            CommitHeld();
             ClearException();
             if (active != null) { Close(active, ts); active = null; }
             if (used != null) { Close(used, ts); used = null; }
@@ -590,6 +634,7 @@ namespace UsageTracker
             env.ForgetAudio(ids);
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
             if (lastActiveApp != null && set.Contains(lastActiveApp)) lastActiveApp = null;
+            held.RemoveAll(h => set.Contains(h.Seg.AppId));   // 지운 앱의 보류분은 버린다
             long ts = env.Ts(); DateTime now = env.Now();
             if (!HasMissedGap(ts)) lastAliveTs = ts;
             if (active != null && set.Contains(active.AppId)) active = Restart(active, ts, now);
@@ -600,6 +645,7 @@ namespace UsageTracker
         /// <summary>모든 기록을 지우고 지금부터 다시 기록한다.</summary>
         public void ResetAll()
         {
+            held.Clear();
             Flush();
             DataMaintenance.ResetAll(writer.Dir);
             env.ResetApps();
@@ -636,6 +682,7 @@ namespace UsageTracker
             {
                 lastAliveTs = ts;
                 SplitAtMidnight(now);
+                SettleHeld(ts);   // 통계 창이 저장을 요청했다면 보통 입력이 있었으니 보류분을 쓴다
             }
             var open = new List<Segment>();
             if (on != null) open.Add(on);
