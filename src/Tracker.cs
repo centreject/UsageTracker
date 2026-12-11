@@ -408,7 +408,7 @@ namespace UsageTracker
             {
                 uint idleMs = env.IdleMs();
                 bool exception = fgApp != null && (audioApps.Contains(fgApp) || env.IsFullscreen(fgHwnd));
-                if (exception) { lastExceptionTs = ts; SetWatch(null, ts, now); }
+                if (exception) { lastExceptionTs = ts; SettleHeld(ts); SetWatch(null, ts, now); }
                 else if (idleMs >= IdleThresholdMs)
                 {
                     // 입력이 없어도 다른 모니터에 보이는 창으로 소리를 내는 앱이 있으면 그 앱을 보고 있는 것으로 본다
@@ -423,6 +423,7 @@ namespace UsageTracker
                         if (used != null && at < used.StartTs) at = used.StartTs;
                         if (activeFloorTs > at) at = Math.Min(activeFloorTs, ts);
                         lastExceptionTs = ts;
+                        SettleHeld(ts);
                         if (watchApp == null) SetWatch(watched, at, now.AddSeconds(-(double)(ts - at) / Stopwatch.Frequency));
                         else SetWatch(watched, ts, now);
                     }
@@ -577,12 +578,13 @@ namespace UsageTracker
             foreach (var id in toClose) { Close(running[id], cut); running.Remove(id); }
         }
 
-        /// <summary>보류한 활성 구간 가운데 그 뒤에 입력이 있었던 것은 그대로 쓴다.</summary>
+        /// <summary>보류한 활성 구간 가운데 그 뒤에 입력이나 예외(소리·전체 화면)가 있었던 것은 그대로 쓴다.</summary>
         void SettleHeld(long ts)
         {
             if (held.Count == 0) return;
-            long lastInputTs = ts - Clock.MsToTs(env.IdleMs());
-            while (held.Count > 0 && held[0].EndTs <= lastInputTs)
+            long confirmedTs = ts - Clock.MsToTs(env.IdleMs());
+            if (lastExceptionTs > confirmedTs) confirmedTs = Math.Min(lastExceptionTs, ts);
+            while (held.Count > 0 && held[0].EndTs <= confirmedTs)
             {
                 Close(held[0].Seg, held[0].EndTs);
                 held.RemoveAt(0);

@@ -689,7 +689,21 @@ namespace UsageTracker
             s = Sum(dir, env.Base);
             Near("삭제한 앱은 보류분도 남지 않음", 0, Get(s.Active, "a.exe"));
 
-            // 5) 자체 업데이트가 남긴 옛 실행 파일 이름은 원래 앱 ID로
+            // 5) 소리 예외(영상 시청) 중 입력 없는 창 바뀜 뒤에도 예외 시각으로 보류분이 정산돼 중복 O가 남지 않음
+            env = NewEnv(); dir = NewDir();
+            env.Audio.Add("a.exe");
+            t = NewTracker(env, dir);
+            TicksTo(env, t, 60); t.Flush();                             // a.exe O 줄 기록
+            env.T = 100; env.Fg = "b.exe"; t.OnForeground((IntPtr)1);   // 입력 없이 알림 창으로 전환 → a.exe 보류
+            env.T = 105; env.Fg = "a.exe"; t.OnForeground((IntPtr)1);   // 다시 a.exe로 복귀 (입력 없음)
+            TicksTo(env, t, 300); t.Flush();                            // 소리 예외(lastExceptionTs)로 보류분 정산 후 저장
+            var t2 = NewTracker(env, dir);                              // 비정상 종료·복구 시뮬레이션
+            env.T = 300; t2.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("영상 시청 중 보류 정산 뒤 비정상 종료해도 중복 집계 없음", 295, Get(s.Active, "a.exe"));
+            Near("잠깐 뜬 알림 창 시간 보존", 5, Get(s.Active, "b.exe"));
+
+            // 6) 자체 업데이트가 남긴 옛 실행 파일 이름은 원래 앱 ID로
             True("X.exe.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.old") == "usagetracker.exe");
             True("X.exe.<시각>.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.20261209141236.old") == "usagetracker.exe");
             True("다른 이름은 그대로", AppResolver.IdOf(@"C:\p\Setup.EXE") == "setup.exe" && AppResolver.IdOf(@"C:\p\notes.old") == "notes.old");
