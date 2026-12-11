@@ -25,7 +25,7 @@ static class Proto
 
     sealed class Pr
     {
-        public string Name, Parent; public long Create, Cpu, MinuteCpu; public int LastK;
+        public string Name, Parent; public long Create, Cpu, MinuteCpu; public int LastK, Ppid;
         public bool Seen10, Seen60; public long Ws, PeakWs, Priv;
     }
 
@@ -98,7 +98,8 @@ static class Proto
         Trim();
         memAfterPdh = Mem();
         long nextTick = 5000;
-        while (clock.Elapsed.TotalHours < maxHours)
+        // run time counts awake time only: Stopwatch keeps going during sleep, and the gaps are measured below
+        while (clock.Elapsed.TotalSeconds - gapSeconds < maxHours * 3600)
         {
             long wait = nextTick - clock.ElapsedMilliseconds;
             if (wait > 0) Thread.Sleep((int)wait);
@@ -141,6 +142,7 @@ static class Proto
         if (st != 0) return;
         lastRet = ret;
         int off = 0;
+        List<Pr> fresh = null;
         while (true)
         {
             IntPtr e = buf + off;
@@ -156,9 +158,9 @@ static class Proto
                     int len = Marshal.ReadInt16(e, 0x38) & 0xFFFF;
                     IntPtr namePtr = Marshal.ReadIntPtr(e, 0x40);
                     p = new Pr { Name = namePtr == IntPtr.Zero ? "?" : Marshal.PtrToStringUni(namePtr, len / 2), Create = create, MinuteCpu = cpu };
-                    Pr parent; int ppid = (int)Marshal.ReadInt64(e, 0x58);
-                    p.Parent = procs.TryGetValue(ppid, out parent) && parent.Create <= create ? parent.Name : "?";
+                    p.Ppid = (int)Marshal.ReadInt64(e, 0x58);   // parent name resolved after the pass: a child can come before its parent
                     procs[pid] = p;
+                    (fresh ?? (fresh = new List<Pr>())).Add(p);
                 }
                 p.Cpu = cpu; p.LastK = k;
                 if (k % 2 == 0) p.Seen10 = true;
@@ -169,6 +171,8 @@ static class Proto
             if (next == 0) break;
             off += next;
         }
+        if (fresh != null)
+            foreach (var q in fresh) { Pr parent; q.Parent = procs.TryGetValue(q.Ppid, out parent) && parent.Create <= q.Create ? parent.Name : "?"; }
         List<int> gone = null;
         foreach (var kv in procs) if (kv.Value.LastK != k) (gone ?? (gone = new List<int>())).Add(kv.Key);
         if (gone != null) foreach (var pid in gone) { Finish(procs[pid]); procs.Remove(pid); }
@@ -319,17 +323,18 @@ static class Proto
     {
         var self = Process.GetCurrentProcess();
         double el = clock.Elapsed.TotalSeconds;
+        double awake = Math.Max(1, el - gapSeconds);
         double perDay = minutes > 0 ? 1440.0 / minutes : 0;
         var sb = new StringBuilder();
         sb.AppendFormat("started {0}, updated {1}\r\n", (DateTime.Now - clock.Elapsed).ToString("MM-dd HH:mm"), DateTime.Now.ToString("MM-dd HH:mm"));
-        sb.AppendFormat("elapsed {0:N2} h, snapshots {1}, minutes {2} (idle {3}), hours {4}\r\n", el / 3600, snaps, minutes, idleMinutes, hours);
+        sb.AppendFormat("elapsed {0:N2} h (awake {5:N2} h), snapshots {1}, minutes {2} (idle {3}), hours {4}\r\n", el / 3600, snaps, minutes, idleMinutes, hours, awake / 3600);
         sb.AppendFormat("gaps (sleep or stall, ticks skipped): {0}, {1:N1} min in total\r\n", gaps, gapSeconds / 60);
         sb.AppendFormat("processes now {0} (Process.GetProcesses {1}), snapshot buffer used {2:N0} KB\r\n", procs.Count, Process.GetProcesses().Length, lastRet / 1024.0);
         Pr me; procs.TryGetValue(self.Id, out me);
         sb.AppendFormat("self-check: own ws from snapshot {0:N1} MB vs Process {1:N1} MB\r\n", me != null ? me.Ws / 1048576.0 : -1, self.WorkingSet64 / 1048576.0);
         sb.AppendLine();
         sb.AppendLine("== cost of this prototype");
-        sb.AppendFormat("CPU total {0:N2} s = {1:N4} % of one core\r\n", self.TotalProcessorTime.TotalSeconds, self.TotalProcessorTime.TotalSeconds / el * 100);
+        sb.AppendFormat("CPU total {0:N2} s = {1:N4} % of one core\r\n", self.TotalProcessorTime.TotalSeconds, self.TotalProcessorTime.TotalSeconds / awake * 100);
         sb.AppendFormat("snapshot every 5 s: avg {0:N2} ms, max {1:N2} ms\r\n", snaps > 0 ? snapMsSum / snaps : 0, snapMsMax);
         sb.AppendFormat("GPU (PDH) every 60 s: {0}, avg {1:N1} ms, max {2:N1} ms\r\n", pdhState, pdhCalls > 0 ? pdhMsSum / pdhCalls : 0, pdhMsMax);
         sb.AppendFormat("memory before PDH: {0}\r\nmemory after PDH:  {1}\r\nmemory now:        {2}\r\n", memBeforePdh, memAfterPdh, Mem());
