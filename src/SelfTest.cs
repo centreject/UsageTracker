@@ -30,7 +30,8 @@ namespace UsageTracker
             public IntPtr FgHwnd = (IntPtr)1;    // 지금 맨 앞 창 (창 바뀜 알림 지연 시험)
             public Dictionary<IntPtr, string> Windows = new Dictionary<IntPtr, string>();   // 창별 앱 (없으면 Fg)
             public IntPtr Foreground() { return FgHwnd; }
-            public string AppOf(IntPtr hwnd) { string id; return Windows.TryGetValue(hwnd, out id) ? id : Fg; }
+            public int Resolves;             // 맨 앞 창의 앱을 확인한 횟수 (실제로는 이때 앱 이름·경로가 appinfo.tsv에 남는다)
+            public string AppOf(IntPtr hwnd) { Resolves++; string id; return Windows.TryGetValue(hwnd, out id) ? id : Fg; }
             public bool IsFullscreen(IntPtr hwnd) { return Full; }
             public HashSet<string> AudioApps() { return new HashSet<string>(Audio, StringComparer.OrdinalIgnoreCase); }
             public HashSet<string> VisibleApps() { return new HashSet<string>(Visible, StringComparer.OrdinalIgnoreCase); }
@@ -48,7 +49,8 @@ namespace UsageTracker
         static int failures, checks;
         static string root;
 
-        public static int Run(string reportPath)
+        /// <summary>자체 시험 전체, 또는 seedsArg("--seeds=5001-6000")를 주면 그 시드의 무작위 사용만 (tools\selftest.ps1 -Seeds).</summary>
+        public static int Run(string reportPath, string seedsArg = null)
         {
             root = Path.Combine(Path.GetTempPath(), "UsageTracker-selftest-" + Process.GetCurrentProcess().Id);
             Directory.CreateDirectory(root);
@@ -117,7 +119,20 @@ namespace UsageTracker
                 { "T61 오디오 기억 초기화·공유 읽기 중 원자 교체·막대 클릭·로캘 무관 시각 표기", T61_Pre100Polish },
                 { "T62 같은 exe 이름의 다른 앱 기록 (앱 ID 충돌)", T62_AppIdCollision },
                 { "T63 입력 없는 창 바뀜의 활성 보류·자리 비움 되감기, 옛 실행 파일 앱 ID", T63_HeldActiveOnSwitchWithoutInput },
+                { "T64 절전 알림 없이 자고 깬 직후: 주기 작업보다 먼저 온 입력 확인·설정 저장", T64_MissedSleepBeforeTick },
+                { "T65 보조 모니터 시청 시작이 앞 앱의 활성과 겹치지 않음", T65_WatchStartNoOverlap },
+                { "T66 일시정지·잠금 중에는 맨 앞 앱을 확인하지 않음", T66_NoResolveWhilePaused },
+                { "T67 기록 파일이 잠긴 채 시작해도 옛 구간이 늘어나지 않음", T67_StartWithLockedFile },
+                { "T68 메시지 없이 바뀐 시각·시간대를 주기 작업에서 반영", T68_ClockAndTimeZone },
+                { "T69 버전 정보 없는 exe의 이름", T69_NameWithoutExe },
+                { "T70 쓰던 중 전원이 꺼져 끝줄이 깨진 기록 파일", T70_TornLastLine },
+                { "T71 무작위 사용: 겹침·잔 시간·닫히지 않은 구간 없음", T71_RandomUsage },
             };
+            if (seedsArg != null)
+            {
+                string range = seedsArg.Substring(8);
+                tests = new Dictionary<string, Action> { { "무작위 사용, 시드 " + range, () => RandomRange(range) } };
+            }
             foreach (var kv in tests)
             {
                 int before = failures;

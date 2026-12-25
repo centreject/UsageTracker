@@ -31,7 +31,19 @@ namespace UsageTracker
         public RealEnv(AppResolver apps) { this.apps = apps; }
 
         public long Ts() { return Stopwatch.GetTimestamp(); }
-        public DateTime Now() { return DateTime.Now; }
+
+        /// <summary>
+        /// 벽시계. .NET은 시간대를 한 번 읽고 기억하므로, 켜 둔 채 시간대를 바꾸면 DateTime.Now는 끝까지 옛 시간대다.
+        /// Windows가 보여 주는 시각과 어긋나면 다시 읽게 한다.
+        /// </summary>
+        public DateTime Now()
+        {
+            DateTime now = DateTime.Now;
+            if (Math.Abs((Native.LocalTime() - now).TotalMinutes) < 1) return now;
+            TimeZoneInfo.ClearCachedData();
+            return DateTime.Now;
+        }
+
         public uint IdleMs() { return Math.Min(Native.IdleMilliseconds(), Gamepad.MsSinceInput()); }
         public IntPtr Foreground() { return Native.GetForegroundWindow(); }
         public string AppOf(IntPtr hwnd) { return apps.ForegroundApp(hwnd); }

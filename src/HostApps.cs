@@ -17,6 +17,13 @@ namespace UsageTracker
             "node.exe", "electron.exe", "wscript.exe", "cscript.exe", "mmc.exe"
         };
 
+        // 값을 다음 인자로 받는 java 옵션 (JDK 실행기 java.c의 목록. -m·--module은 실행 대상이라 따로 본다)
+        static readonly HashSet<string> JavaValueOptions = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "-cp", "-classpath", "--class-path", "-p", "--module-path", "--upgrade-module-path", "--add-modules", "--limit-modules",
+            "--add-exports", "--add-opens", "--add-reads", "--patch-module", "--enable-native-access", "--enable-final-field-mutation", "--source"
+        };
+
         public static bool IsHost(string exeName) { return Hosts.Contains(exeName); }
 
         /// <summary>
@@ -35,9 +42,9 @@ namespace UsageTracker
                 {
                     string a = args[i];
                     if (a == "-jar" && i + 1 < args.Count) return File(args[i + 1]);
-                    if (a == "-cp" || a == "-classpath" || a == "--class-path" || a == "-p" || a == "--module-path") { i++; continue; }
+                    if (JavaValueOptions.Contains(a)) { i++; continue; }
                     if (a == "-m" || a == "--module") return i + 1 < args.Count ? Named(args[i + 1].Split('/')[0]) : null;
-                    if (a.StartsWith("-")) continue;
+                    if (a.StartsWith("-") || a.StartsWith("@")) continue;   // @파일: 옵션을 적은 파일 (IDE가 실행할 때마다 이름이 바뀐다)
                     return Named(a);   // 메인 클래스
                 }
                 return null;

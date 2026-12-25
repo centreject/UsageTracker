@@ -59,7 +59,7 @@ namespace UsageTracker
                 {
                     string report = a.StartsWith("--selftest=") ? a.Substring(11)
                         : Path.Combine(Path.GetTempPath(), "UsageTracker-selftest.txt");
-                    return SelfTest.Run(report);
+                    return SelfTest.Run(report, Array.Find(args, x => x.StartsWith("--seeds=")));
                 }
 #else
                 else if (a.StartsWith("--selftest") || a.StartsWith("--bench="))
@@ -394,6 +394,7 @@ namespace UsageTracker
             else if (id == TimerFlushId)
             {
                 tracker.Flush();
+                UpdateIdleTimer();   // 잔 공백이나 바뀐 시각을 저장 전에 나누면서 상태가 바뀌었을 수 있다
                 Native.TrimMemory();
             }
             else if (id == TimerHealthId)
