@@ -6,7 +6,7 @@ Windows 데스크탑용 프로그램 사용 시간 기록 앱. 백그라운드�
 
 ## 상태
 
-기능 완성, 최종 검증 중 — 실제 사용 중 기록되는 자체 자원 로그(`tools/health-report.ps1`)와 가속 누수 시험(`tools/soak.ps1`)으로 검증 후 1.0.0으로 낸다. 트레이 아이콘을 더블클릭하면 통계 창이 열린다. 변경 내용은 [CHANGELOG.md](CHANGELOG.md), 사람이 확인할 항목은 [docs/manual-tests.md](docs/manual-tests.md) 참고.
+정식 버전 1.0을 냈고, 다음은 백그라운드 프로세스 감시 기능(1.1, [계획](docs/update-plan.md))이다. 트레이 아이콘을 더블클릭하면 통계 창이 열린다. 변경 내용은 [CHANGELOG.md](CHANGELOG.md), 사람이 확인할 항목은 [docs/manual-tests.md](docs/manual-tests.md) 참고.
 
 ## 시험
 

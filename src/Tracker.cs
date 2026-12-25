@@ -25,13 +25,13 @@ namespace UsageTracker
         bool fgExcluded;              // 맨 앞 앱이 기록 제외 앱이라 fgApp이 비어 있음 (다시 확인할 필요 없음)
         long fgPollUntilTs = long.MinValue;   // 앱이 잡히지 않는 맨 앞 창을 짧게 다시 확인하는 기한
         string lastActiveApp;
-        bool sessionLocked, displayOff, suspended, idle, paused, started;
+        bool sessionLocked, displayOff, suspended, idle, paused, started, recoverPending = true;
         DateTime pauseUntil;          // DateTime.MaxValue = 다시 켤 때까지
         long lastTickTs;
         long lastAliveTs;             // 마지막으로 PC가 깨어 있음이 확인된 단조 시각 (주기·이벤트 공통, 절전 누락 공백 판정용)
         DateTime lastTickWall;        // lastTickTs와 같은 순간의 벽시계 (시각 변경 폭 계산용)
         long lastExceptionTs = long.MinValue;   // 소리·전체 화면 예외가 마지막으로 확인된 시점
-        long activeFloorTs = long.MinValue;     // 보조 모니터 시청 되감기 하한 (시작·잠금·절전·일시정지·시각 변경·자정 경계)
+        long activeFloorTs = long.MinValue;     // 보조 모니터 시청 되감기 하한 (시작·잠금·절전·일시정지·시각 변경·자정 경계, 앞 앱의 활성이 끝난 때)
         string watchApp;              // 입력은 없지만 다른 모니터에서 보고 있는 앱 (소리 + 보이는 창). 있으면 활성 시간을 이 앱에
         HashSet<string> excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // 기록하지 않을 앱 ID
         DateTime usedDay; double usedTodayClosed;   // 트레이 툴팁용: 오늘 닫힌 PC 사용(U) 시간 합계
@@ -111,6 +111,7 @@ namespace UsageTracker
             if (watchApp != null && excluded.Contains(watchApp)) watchApp = null;
             if (lastActiveApp != null && excluded.Contains(lastActiveApp)) lastActiveApp = null;
             if (!started || suspended) return;
+            Alive(env.Ts());
             RefreshForeground();
             Reconcile();
             RefreshRunning();
@@ -123,12 +124,17 @@ namespace UsageTracker
             return isExcluded ? null : id;
         }
 
-        /// <summary>맨 앞 창을 정한다. 앱이 잡히지 않으면 잠깐 다시 확인하도록 기한을 연다.</summary>
+        /// <summary>
+        /// 맨 앞 창을 정한다. 앱이 잡히지 않으면 잠깐 다시 확인하도록 기한을 연다.
+        /// 일시정지·잠금·절전 중에는 어느 앱인지 알아보지 않는다 (알아보기만 해도 이름·경로가 appinfo.tsv에 남는다). 풀릴 때 다시 정한다.
+        /// </summary>
         void SetForeground(IntPtr hwnd)
         {
             fgHwnd = hwnd;
+            fgApp = null; fgExcluded = false; fgPollUntilTs = long.MinValue;
+            if (!RunningAllowed) return;
             fgApp = Resolve(hwnd, out fgExcluded);
-            fgPollUntilTs = fgApp == null && !fgExcluded ? env.Ts() + Clock.MsToTs(ForegroundPollWindowMs) : long.MinValue;
+            if (fgApp == null && !fgExcluded) fgPollUntilTs = env.Ts() + Clock.MsToTs(ForegroundPollWindowMs);
         }
 
         /// <summary>오늘 PC 사용(U) 시간(초). 트레이 툴팁용.</summary>
@@ -186,8 +192,8 @@ namespace UsageTracker
 
         public void Start()
         {
-            int recovered = writer.Recover(env.Now());
-            if (recovered > 0) ErrorLog.Write("recover", new Exception("비정상 종료로 열린 구간 " + recovered + "개를 마지막 저장 시점에서 닫음"));
+            // 다른 프로그램이 기록 파일을 잡고 있어 실패해도 기록은 시작한다. 옛 구간은 다음 저장 때 닫는다
+            try { RecoverPrevious(); } catch (Exception ex) { ErrorLog.Write("start", ex); }
             MarkTick();
             activeFloorTs = lastTickTs;
             started = true;
@@ -195,8 +201,21 @@ namespace UsageTracker
             RefreshRunning();
         }
 
+        /// <summary>
+        /// 비정상 종료로 열린 채 남은 구간을 마지막 저장 시점에서 닫는다. 이번 실행의 저장 시각(F)을 쓰기 전에 해야 한다:
+        /// 뒤에 F가 붙으면 옛 구간이 그 시각까지 이어진 것으로 읽힌다.
+        /// </summary>
+        void RecoverPrevious()
+        {
+            if (!recoverPending) return;
+            int recovered = writer.Recover(env.Now());
+            recoverPending = false;
+            if (recovered > 0) ErrorLog.Write("recover", new Exception("비정상 종료로 열린 구간 " + recovered + "개를 마지막 저장 시점에서 닫음"));
+        }
+
         public void Shutdown()
         {
+            OnTimeChanged();   // 방금 바뀐 시각은 여기서 나눈다 (Flush에서 나누면 구간이 다시 열린다)
             CutMissedGap(env.Ts(), env.Now());
             CloseAll(env.Ts());
             Flush();
@@ -207,16 +226,8 @@ namespace UsageTracker
         public void OnForeground(IntPtr hwnd)
         {
             long ts = env.Ts();
-            bool cut = CutMissedGap(ts, env.Now());
-            lastAliveTs = ts;
+            bool cut = Alive(ts);
             SettleHeld(ts);
-            if (paused || locked || suspended)
-            {
-                // 일시정지·잠금·절전 중에는 앱 판별(appinfo.tsv 등록 포함)을 수행하지 않는다
-                fgHwnd = hwnd; fgApp = null; fgExcluded = false; fgPollUntilTs = long.MinValue;
-                if (cut) Reconcile();
-                return;
-            }
             SetForeground(hwnd);
             Reconcile();
             if (cut) RefreshRunning();
@@ -226,9 +237,7 @@ namespace UsageTracker
         public void SetLocked(bool value)
         {
             if (sessionLocked == value) return;
-            long ts = env.Ts();
-            CutMissedGap(ts, env.Now());
-            lastAliveTs = ts;
+            Alive(env.Ts());
             bool was = locked;
             sessionLocked = value;
             if (locked != was) ApplyLock(locked);
@@ -241,9 +250,7 @@ namespace UsageTracker
         public void SetDisplayOff(bool value)
         {
             if (displayOff == value) return;
-            long ts = env.Ts();
-            CutMissedGap(ts, env.Now());
-            lastAliveTs = ts;
+            Alive(env.Ts());
             bool was = locked;
             displayOff = value;
             if (locked != was) ApplyLock(locked);
@@ -255,7 +262,7 @@ namespace UsageTracker
             idle = false;
             ClearException();
             activeFloorTs = env.Ts();
-            if (!value && !paused) RefreshForeground();
+            RefreshForeground();
             Reconcile();
             if (!value) RefreshRunning();
         }
@@ -279,7 +286,7 @@ namespace UsageTracker
             {
                 MarkTick();
                 activeFloorTs = lastTickTs;
-                if (!paused && !locked) RefreshForeground();
+                RefreshForeground();
                 Reconcile();
                 RefreshRunning();
             }
@@ -290,15 +297,13 @@ namespace UsageTracker
         public void SetPause(int minutes)
         {
             long ts = env.Ts();
-            CutMissedGap(ts, env.Now());
-            lastAliveTs = ts;
+            Alive(ts);
             CommitHeld();
             paused = minutes != 0;
             pauseUntil = minutes > 0 ? env.Now().AddMinutes(minutes) : DateTime.MaxValue;
             activeFloorTs = ts;
             ClearException();
-            if (paused) { fgApp = null; fgExcluded = false; fgPollUntilTs = long.MinValue; }
-            else if (!locked && !suspended) RefreshForeground();
+            RefreshForeground();
             Reconcile();
             if (!paused) RefreshRunning();
         }
@@ -338,6 +343,14 @@ namespace UsageTracker
             return true;
         }
 
+        /// <summary>이벤트가 왔으니 PC는 깨어 있다. 그 전에 절전 알림 없이 잔 공백이 있으면 먼저 끊는다 (끊었으면 true).</summary>
+        bool Alive(long ts)
+        {
+            bool cut = CutMissedGap(ts, env.Now());
+            lastAliveTs = ts;
+            return cut;
+        }
+
         void MarkTick()
         {
             lastAliveTs = lastTickTs = env.Ts();
@@ -353,13 +366,14 @@ namespace UsageTracker
 
         public void Tick()
         {
+            OnTimeChanged();   // 시간대 변경처럼 시각 변경 알림이 오지 않았을 수 있는 경우도 1분 안에 반영
             long ts = env.Ts();
             DateTime now = env.Now();
 
             // 타이머가 오래 멈췄다면(절전 알림 누락 등) 그 사이는 기록하지 않는다
             if (CutMissedGap(ts, now))
             {
-                if (!paused && !locked) RefreshForeground();
+                RefreshForeground();
                 Reconcile();
             }
             else
@@ -442,19 +456,15 @@ namespace UsageTracker
             uint idleMs = env.IdleMs();
             uint resumeLimit = IdleThresholdMs > 0 ? (uint)Math.Min(5000, IdleThresholdMs - 1) : 5000;
             if (idleMs > resumeLimit) return false;
-            if (!idle)
-            {
-                // 다른 모니터 시청 중 입력이 돌아옴: 입력 시점부터 다시 맨 앞 앱으로
-                watchApp = null;
-                RefreshForeground();
-                ReconcileAt(env.Ts() - Clock.MsToTs(idleMs), env.Now().AddMilliseconds(-idleMs));
-                return true;
-            }
+            // 절전 알림 없이 자고 깼다면 깨운 입력을 주기 작업보다 여기서 먼저 본다: 잔 시간부터 끊는다
+            long ts = env.Ts();
+            bool cut = Alive(ts);
+            // 입력 시점부터 다시 맨 앞 앱으로 (다른 모니터 시청 중이었으면 시청은 거기까지)
             idle = false;
             ClearException();
             RefreshForeground();
-            long ts = env.Ts() - Clock.MsToTs(idleMs);
-            ReconcileAt(ts, env.Now().AddMilliseconds(-idleMs));
+            ReconcileAt(ts - Clock.MsToTs(idleMs), env.Now().AddMilliseconds(-idleMs));
+            if (cut) RefreshRunning();
             return true;
         }
 
@@ -531,6 +541,7 @@ namespace UsageTracker
                 else
                     Close(active, ts);
                 active = null;
+                activeFloorTs = ts;
             }
             if (active == null && want != null)
             {
@@ -676,12 +687,15 @@ namespace UsageTracker
 
         public void Flush()
         {
+            if (started) RecoverPrevious();
             DateTime now = env.Now();
-            // 자정·월말을 막 넘긴 직후 첫 Tick() 전에 저장 요청이 오면 먼저 자정 분할을 마쳐 새 달 파일에 O와 F가 짝을 이루게 한다
-            // (절전 누락 공백이 있는 상태에서는 Tick()의 공백 절단이 먼저 처리되도록 건너뛴다)
             long ts = env.Ts();
-            if (started && !suspended && !HasMissedGap(ts))
+            if (started && !suspended)
             {
+                // 열린 구간(O) 뒤에 저장 시각(F)을 쓰면 그 사이는 모두 쓴 시간으로 읽힌다. 주기 작업보다 저장이 먼저 왔다면
+                // 절전 알림 없이 잔 공백, 바뀐 시각, 자정(새 달 파일)을 여기서 먼저 나눈다
+                if (HasMissedGap(ts)) Tick();
+                else OnTimeChanged();
                 lastAliveTs = ts;
                 SplitAtMidnight(now);
                 SettleHeld(ts);   // 통계 창이 저장을 요청했다면 보통 입력이 있었으니 보류분을 쓴다

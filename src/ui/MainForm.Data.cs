@@ -75,6 +75,21 @@ namespace UsageTracker.Ui
             return l.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        /// <summary>
+        /// 지금이 든 기간을 보고 있으면 다시 읽는다 (1분마다, 창이 다시 앞으로 올 때).
+        /// 연 채로 날짜가 바뀌었으면 "오늘"을 보던 창은 새 오늘로 넘어간다.
+        /// </summary>
+        void RefreshIfCurrent()
+        {
+            if (inDialog || uninstalled) return;
+            refreshSkipped = false;
+            TimeZoneInfo.ClearCachedData();   // 연 채로 Windows 시간대를 바꿔도 기록 프로그램과 같은 시각으로 (RealEnv.Now)
+            bool newDay = DateTime.Today != todaySeen;
+            if (newDay && anchor == todaySeen) anchor = DateTime.Today;
+            todaySeen = DateTime.Today;
+            if (newDay || IsCurrentPeriod()) RefreshData();
+        }
+
         void RefreshData()
         {
             DateTime from, to;

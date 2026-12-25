@@ -708,5 +708,191 @@ namespace UsageTracker
             True("X.exe.<시각>.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.20261209141236.old") == "usagetracker.exe");
             True("다른 이름은 그대로", AppResolver.IdOf(@"C:\p\Setup.EXE") == "setup.exe" && AppResolver.IdOf(@"C:\p\notes.old") == "notes.old");
         }
+
+        static void T64_MissedSleepBeforeTick()
+        {
+            // 1) 보조 모니터 시청 중 절전 알림 없이 2시간 잠. 깨운 입력은 2초 확인(IdlePoll)이 주기 작업보다 먼저 본다
+            var env = NewEnv(); string dir = NewDir();
+            env.Audio.Add("v.exe"); env.Watched = "v.exe";
+            var t = NewTracker(env, dir);
+            env.At(100);
+            TicksTo(env, t, 600);
+            True("시청 중", t.NeedsIdlePoll && !t.IsIdle);
+            env.Audio.Clear(); env.Watched = null;
+            env.At(7800); True("입력 돌아옴", t.IdlePoll());
+            env.At(7860); t.Tick(); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("시청 시간에 잔 시간이 들어가지 않음 (100–660)", 560, Get(s.Active, "v.exe"));
+            Near("깬 뒤에는 맨 앞 앱", 160, Get(s.Active, "a.exe"));
+            Near("PC 사용 0–660 + 60", 720, s.PcUsed);
+            Near("PC 켜짐도 같음 (깬 직후부터 다시)", 720, s.PcOn);
+
+            // 2) 자리 비움 중 잠 → 입력으로 깸 → 1분 안에 또 잠: 두 번째 잔 시간도 끊는다
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(60);
+            TicksTo(env, t, 420);
+            True("자리 비움", t.IsIdle);
+            env.At(4020); t.IdlePoll();
+            env.At(7650); t.Tick();
+            env.At(7710); t.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("PC 사용 60 + 60 + 60", 180, s.PcUsed);
+            Near("활성도 같음", 180, Get(s.Active, "a.exe"));
+
+            // 3) 깬 직후 1분 안에 설정을 저장해 쓰던 앱을 기록 제외: 잔 시간은 그 앱의 시간이 아니다
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(60); t.Tick();
+            env.At(7260); t.SetExcluded(new[] { "a.exe" });
+            env.At(7320); t.Shutdown();
+            Near("제외 전까지만 (0–120)", 120, Get(Sum(dir, env.Base).Active, "a.exe"));
+
+            // 4) 깬 직후 주기 작업보다 저장이 먼저 오고, 곧 비정상 종료
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(60); t.Tick(); t.Flush();
+            env.At(7260); t.Flush();
+            env.At(7270); t = NewTracker(env, dir); t.Shutdown();
+            Near("잔 시간은 PC 켜짐이 아님 (0–120)", 120, Sum(dir, env.Base).PcOn);
+        }
+
+        static void T65_WatchStartNoOverlap()
+        {
+            // 마지막 입력(100초) 뒤 입력 없이 앞 앱이 닫혀(190초) 맨 앞이 비고, 보조 모니터 영상을 계속 봄
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(100);
+            TicksTo(env, t, 180);
+            env.T = 190; env.Fg = null; t.OnForeground((IntPtr)2);
+            env.Audio.Add("v.exe"); env.Watched = "v.exe";
+            TicksTo(env, t, 600); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("앞 앱 0–190", 190, Get(s.Active, "a.exe"));
+            Near("시청은 앞 앱이 끝난 때부터 190–600", 410, Get(s.Active, "v.exe"));
+            Near("활성 합계 = PC 사용", s.PcUsed, Get(s.Active, "a.exe") + Get(s.Active, "v.exe"));
+        }
+
+        static void T66_NoResolveWhilePaused()
+        {
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(60); t.Tick(); t.SetPause(-1);
+            env.Fg = "secret.exe"; t.OnForeground((IntPtr)2);
+            TicksTo(env, t, 480);
+            True("일시정지 중 자리 비움", t.IsPaused && t.IsIdle);
+            env.Resolves = 0;
+            env.At(500); t.IdlePoll();                       // 자리로 돌아옴
+            t.SetExcluded(new[] { "x.exe" });                // 설정 저장
+            t.ResetAll();                                    // 전체 초기화
+            True("일시정지 중에는 확인하지 않음 (실제 " + env.Resolves + "번)", env.Resolves == 0);
+            env.At(560); t.SetPause(0);
+            env.At(620); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("다시 시작한 뒤부터 기록", 60, Get(s.Active, "secret.exe"));
+            Near("PC 사용은 초기화 뒤 계속", 120, s.PcUsed);
+
+            env = NewEnv(); t = NewTracker(env, NewDir());
+            env.At(60); t.SetLocked(true); env.Resolves = 0;
+            t.SetExcluded(new[] { "x.exe" });
+            True("잠금 중에도 확인하지 않음", env.Resolves == 0);
+        }
+
+        static void T67_StartWithLockedFile()
+        {
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(60); t.Tick(); t.Flush();                 // 이 상태로 비정상 종료 (O 줄이 남는다)
+            env.At(120);
+            Tracker t2;
+            using (new FileStream(SessionFormat.FileFor(dir, env.Base), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                t2 = NewTracker(env, dir);                   // 다른 프로그램이 기록 파일을 잡고 있음
+                True("잠긴 동안의 저장은 실패로 알린다", Throws(t2.Flush) is IOException);
+            }
+            env.At(180); t2.Tick(); t2.Flush();
+            env.At(7380); t2.Tick();                         // 절전 알림 없이 2시간 잠
+            env.At(7440); t2.Tick(); t2.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("활성 0–60 + 120–240 + 60", 240, Get(s.Active, "a.exe"));
+            Near("PC 사용도 같음", 240, s.PcUsed);
+        }
+
+        static void T70_TornLastLine()
+        {
+            // 정전·블루 스크린 뒤 끝이 0으로 채워지거나(NTFS) 줄 중간에서 잘린 파일에 이어 쓴다: 다시 시작해 처음 쓰는 줄은 옛 구간을 닫는 줄이다
+            foreach (var tail in new[] { new string('\0', 40), "A\t2026-03-10 10:0" })
+            {
+                var env = NewEnv(); string dir = NewDir();
+                var t = NewTracker(env, dir);
+                env.At(60); t.Tick(); t.Flush();
+                File.AppendAllText(SessionFormat.FileFor(dir, env.Base), tail, AtomicFile.Utf8NoBom);   // 여기서 꺼짐
+                env.At(600); env.Fg = "b.exe";
+                t = NewTracker(env, dir);
+                for (double s1 = 660; s1 <= 4200; s1 += 60) { env.At(s1); t.Tick(); }
+                t.Flush();                                    // 1시간 쓰고 또 비정상 종료
+                env.At(4800); t = NewTracker(env, dir); t.Shutdown();
+                var s = Sum(dir, env.Base);
+                string what = tail[0] == '\0' ? " (0으로 채워짐)" : " (줄이 잘림)";
+                Near("처음 쓰던 앱은 꺼지기 전 60초만" + what, 60, Get(s.Active, "a.exe"));
+                Near("다시 켠 뒤 1시간" + what, 3600, Get(s.Active, "b.exe"));
+                Near("PC 사용" + what, 3660, s.PcUsed);
+                Near("PC 켜짐" + what, 3660, s.PcOn);
+            }
+        }
+
+        static void T68_ClockAndTimeZone()
+        {
+            // 1) 시각 변경 메시지 없이 벽시계가 9시간 바뀜 (시간대 변경): 다음 주기부터 새 시각으로 기록
+            var env = NewEnv(); string dir = NewDir();
+            var t = NewTracker(env, dir);
+            env.At(60); t.Tick();
+            env.At(90); env.WallOffset = 9 * 3600;
+            env.At(120); t.Tick();
+            env.At(180); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("합계는 그대로", 180, Get(s.Active, "a.exe"));
+            Near("바뀐 뒤 구간은 새 시각(19시)에", 60, s.HourlyActive["a.exe"][19]);
+            Near("PC 사용도 새 시각으로", 180, s.PcUsed);
+
+            // 시각이 바뀐 직후 주기 작업보다 저장(통계 창 열기 등)이 먼저 오고, 바로 비정상 종료
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(60); t.Tick(); t.Flush();
+            env.At(90); env.WallOffset = 9 * 3600; t.Flush();
+            env.At(100); t = NewTracker(env, dir); t.Shutdown();
+            Near("바뀐 9시간은 쓴 시간이 아님", 90, Sum(dir, env.Base).PcUsed);
+
+            // 시각이 바뀐 직후 종료: 열린 구간을 남기지 않는다
+            env = NewEnv(); dir = NewDir();
+            t = NewTracker(env, dir);
+            env.At(60); t.Tick(); t.Flush();
+            env.At(90); env.WallOffset = 9 * 3600; t.Shutdown();
+            True("종료 때 모두 닫힘", new SessionWriter(dir).Recover(env.Now()) == 0);
+            Near("종료 전까지", 90, Sum(dir, env.Base).PcUsed);
+
+            // 2) .NET은 시간대를 한 번 읽고 기억한다. 프로세스를 켠 뒤 시간대가 바뀐 상황을 만들어 본다
+            var offset = TimeSpan.FromMinutes(Math.Round((DateTime.Now - DateTime.UtcNow).TotalMinutes));
+            try
+            {
+                FakeStaleTimeZone(TimeZoneInfo.FindSystemTimeZoneById(offset == TimeSpan.Zero ? "Tokyo Standard Time" : "UTC"));
+                True("시험 준비: .NET 시각이 옛 시간대", Math.Abs((DateTime.UtcNow + offset - DateTime.Now).TotalMinutes) > 30);
+                var now = new RealEnv(new AppResolver(new Dictionary<string, AppInfo>())).Now();
+                True("기록 시각은 지금 시간대", Math.Abs((DateTime.UtcNow + offset - now).TotalSeconds) < 5);
+                True("그 뒤 .NET 시각도 맞음", Math.Abs((DateTime.UtcNow + offset - DateTime.Now).TotalSeconds) < 5);
+            }
+            finally { TimeZoneInfo.ClearCachedData(); }
+        }
+
+        /// <summary>.NET이 기억해 둔 지역 시간대를 tz로 바꿔 놓는다 (켠 뒤 Windows 시간대가 바뀐 프로세스 흉내).</summary>
+        static void FakeStaleTimeZone(TimeZoneInfo tz)
+        {
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            object cached = typeof(TimeZoneInfo).GetField("s_cachedData", F).GetValue(null);
+            cached.GetType().GetField("m_localTimeZone", F).SetValue(cached, tz);
+            var year = cached.GetType().GetField("m_oneYearLocalFromUtc", F);
+            year.SetValue(cached, year.FieldType.GetConstructors(F)[0].Invoke(new object[] { DateTime.UtcNow.Year, tz.BaseUtcOffset, null }));
+        }
     }
 }

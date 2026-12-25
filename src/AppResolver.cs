@@ -323,7 +323,13 @@ namespace UsageTracker
                 }
             }
             catch { }
-            return System.IO.Path.GetFileName(path);
+            return WithoutExe(System.IO.Path.GetFileName(path));
+        }
+
+        /// <summary>버전 정보가 없는 exe(Unity 게임 등)는 파일 이름이 앱 이름이 되므로 ".exe"를 떼고 보여 준다.</summary>
+        internal static string WithoutExe(string name)
+        {
+            return name.Length > 4 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
         }
 
         /// <summary>실행 시간에 넣지 않는 앱 (바탕화면, 탐색기 셸).</summary>

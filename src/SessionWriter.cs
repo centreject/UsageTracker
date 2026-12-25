@@ -108,18 +108,31 @@ namespace UsageTracker
             foreach (var f in new List<string>(pending.Keys))
             {
                 string text = pending[f].ToString();
-                if (text.Length > 0)
-                {
-                    if (!File.Exists(f)) text = SessionFormat.VersionTag + "\t" + SessionFormat.Version + "\r\n" + text;
-                    File.AppendAllText(f, text, AtomicFile.Utf8NoBom);
-                }
+                if (text.Length > 0) Append(f, text);
                 pending.Remove(f);
             }
         }
 
+        readonly HashSet<string> appended = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // 이 실행에서 이어 쓴 파일
+
+        /// <summary>
+        /// 줄을 덧붙인다 (새 파일이면 형식 버전 줄부터). 이 실행에서 처음 이어 쓰는 파일은 끝줄이 온전한지 먼저 본다:
+        /// 깨진 끝줄에 그대로 이어 쓰면 처음 쓰는 줄까지 함께 버려진다.
+        /// </summary>
+        void Append(string f, string lines)
+        {
+            if (!File.Exists(f)) lines = SessionFormat.VersionTag + "\t" + SessionFormat.Version + "\r\n" + lines;
+            else if (!appended.Contains(f) && !AtomicFile.EndsWithNewLine(f)) lines = "\r\n" + lines;
+            File.AppendAllText(f, lines, AtomicFile.Utf8NoBom);
+            appended.Add(f);
+        }
+
+        bool recovered;   // 닫는 줄을 버퍼에 넣었는지 (파일에 쓰다 실패하면 버퍼에 남아 다음 저장 때 쓰므로 다시 넣지 않는다)
+
         /// <summary>비정상 종료로 닫히지 않은 구간을 마지막 저장 시점에서 닫는다.</summary>
         public int Recover(DateTime now)
         {
+            if (recovered) return 0;
             var files = new List<string>();
             // 한 달 넘게 PC를 꺼 둔 뒤 켜도 마지막 월 파일의 열린 구간을 복구할 수 있게 최근 파일 2개를 본다.
             // 시계가 한때 미래로 잘못 맞춰져 생긴 미래 달 파일은 건너뛴다 (그 파일이 "최근"을 차지하면 이번 달을 복구하지 못한다).
@@ -166,6 +179,7 @@ namespace UsageTracker
                     }
                 }
             }
+            recovered = true;
             if (openKeys.Count == 0) return 0;
 
             foreach (var kv in openKeys)
@@ -210,7 +224,7 @@ namespace UsageTracker
                 var p = line.Split('\t');
                 if (p.Length < 4 || p[0] == "V") continue;
                 DateTime t; SessionFormat.TryParseTime(p[3], out t);
-                d[p[0]] = new AppInfo { Id = p[0], Name = p[1], Path = p[2], FirstSeen = t };
+                d[p[0]] = new AppInfo { Id = p[0], Name = AppResolver.WithoutExe(p[1]), Path = p[2], FirstSeen = t };
             }
             return d;
         }
@@ -220,11 +234,10 @@ namespace UsageTracker
             if (apps.Count == 0) return;
             string f = Path.Combine(dir, "appinfo.tsv");
             var sb = new StringBuilder();
-            if (!File.Exists(f)) sb.Append(SessionFormat.VersionTag).Append('\t').Append(SessionFormat.Version).Append("\r\n");
             foreach (var a in apps)
                 sb.Append(SessionFormat.Clean(a.Id)).Append('\t').Append(SessionFormat.Clean(a.Name)).Append('\t').Append(SessionFormat.Clean(a.Path))
                   .Append('\t').Append(Fmt(a.FirstSeen)).Append("\r\n");
-            File.AppendAllText(f, sb.ToString(), AtomicFile.Utf8NoBom);
+            Append(f, sb.ToString());
             apps.Clear();
         }
     }

@@ -1,5 +1,6 @@
 ﻿# Judges the recorder's own resource log (health.tsv) against the targets, per version:
-#   memory <= 6MB (working set, an upper bound of Task Manager "Memory"), CPU < 0.1% average,
+#   memory <= 6MB in the hourly rows (working set, an upper bound of Task Manager "Memory"; sleep, logoff and
+#   exit touch more pages for a moment, so those rows are only shown), CPU < 0.1% average,
 #   disk writes <= 20/hour, no errors. Sleep/shutdown gaps are excluded: only intervals between two rows
 #   of the same process with no suspend/stop in between are counted.
 # The log is written all the time in normal use, so no dedicated measuring period is needed:
@@ -43,7 +44,9 @@ function Report($rows, $label, $nextStart) {
     $hours = $awake / 3600
     $cpuPct = if ($awake -gt 0) { $cpu / $awake * 100 } else { 0 }
     $wph = if ($hours -gt 0) { $writes / $hours } else { 0 }
-    $wsMax = ($rows | Measure-Object Ws -Maximum).Maximum
+    $hourly = @($rows | Where-Object Event -eq 'hour'); if ($hourly.Count -eq 0) { $hourly = $rows }
+    $wsMax = ($hourly | Measure-Object Ws -Maximum).Maximum
+    $wsPeak = ($rows | Measure-Object Ws -Maximum).Maximum
     # a start not preceded (in this version's rows) by stop/logoff of the previous process = crash, kill or lost session
     $unexpected = 0
     for ($i = 1; $i -lt $rows.Count; $i++) { if ($rows[$i].Event -eq 'start' -and $rows[$i - 1].Event -notin 'stop', 'logoff') { $unexpected++ } }
@@ -60,7 +63,7 @@ function Report($rows, $label, $nextStart) {
 
     "=== $label   {0:MM-dd HH:mm} -> {1:MM-dd HH:mm}" -f $rows[0].Time, $rows[-1].Time
     "Rows: $($rows.Count)  span {0:N1} h  awake (measured) {1:N1} h  starts: {2}  unexpected restarts: {3}" -f $span, $hours, @($rows | Where-Object Event -eq 'start').Count, $unexpected
-    "Memory (working set, upper bound): max {0:N2} MB   target <= 6 MB -> {1}" -f $wsMax, $(if ($wsMax -le 6) { 'PASS' } else { 'CHECK (Task Manager value is lower)' })
+    "Memory (working set, upper bound): hourly max {0:N2} MB (any row {1:N2})   target <= 6 MB -> {2}" -f $wsMax, $wsPeak, $(if ($wsMax -le 6) { 'PASS' } else { 'CHECK (Task Manager value is lower)' })
     "CPU average (awake):              {0:N4} %          target < 0.1 % -> {1}" -f $cpuPct, $(if ($cpuPct -lt 0.1) { 'PASS' } else { 'FAIL' })
     "Disk writes (awake):              {0:N1} per hour     target <= 20   -> {1}" -f $wph, $(if ($wph -le 20) { 'PASS' } else { 'FAIL' })
     "Errors in error.log (not recover): $errs"

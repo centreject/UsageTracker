@@ -61,6 +61,17 @@ namespace UsageTracker
             return false;
         }
 
+        /// <summary>파일이 줄바꿈으로 끝나는지 (빈 파일도 true). 아니면 쓰던 중 전원이 꺼져 끝줄이 잘리거나 0으로 채워진 것이다.</summary>
+        public static bool EndsWithNewLine(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (fs.Length == 0) return true;
+                fs.Seek(-1, SeekOrigin.End);
+                return fs.ReadByte() == '\n';
+            }
+        }
+
         /// <summary>다른 프로세스가 덧붙여 쓰는 중에도 충돌 없이 읽는다.</summary>
         public static List<string> ReadAllLinesShared(string path)
         {

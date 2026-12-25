@@ -15,6 +15,10 @@ namespace UsageTracker
             True("java -jar", name("javaw.exe", "\"C:\\Java\\bin\\javaw.exe\" -Xmx2G -jar \"D:\\Games\\My Launcher.jar\" --nogui") == "My Launcher.jar");
             True("java 메인 클래스", name("java.exe", "java -cp lib\\a.jar;b.jar com.example.App arg") == "com.example.App");
             True("java -m 모듈", name("java.exe", "java -p mods -m org.foo/org.foo.Main") == "org.foo");
+            True("java 모듈 옵션 값은 실행 대상이 아님 (Forge 마인크래프트)", name("javaw.exe",
+                "javaw.exe -cp a.jar;b.jar -p boot.jar --add-modules ALL-MODULE-PATH --add-opens java.base/java.util.jar=cpw.mods.securejarhandler --add-exports jdk.naming.dns/com.sun.jndi.dns=java.naming cpw.mods.bootstraplauncher.BootstrapLauncher --username x") == "cpw.mods.bootstraplauncher.BootstrapLauncher");
+            True("java 옵션 값 뒤의 -jar", name("java.exe", "java --add-opens java.base/java.lang=ALL-UNNAMED -jar server.jar") == "server.jar");
+            True("java 인자 파일(@파일)은 실행 대상이 아님", name("java.exe", "java @C:\\Temp\\idea_arg_file1703 com.example.App") == "com.example.App");
             True("python 스크립트", name("python.exe", "C:\\Python\\python.exe -u C:\\bots\\bot.py --x 1") == "bot.py");
             True("python -m", name("pythonw.exe", "pythonw.exe -m idlelib") == "idlelib");
             True("python -c는 구분 안 함", name("python.exe", "python -c \"print(1)\"") == null);
@@ -356,6 +360,25 @@ namespace UsageTracker
         {
             try { a(); return null; }
             catch (Exception ex) { return ex; }
+        }
+
+        static void T69_NameWithoutExe()
+        {
+            // Unity로 만든 게임처럼 버전 정보가 없는 exe: 파일 이름에서 .exe를 뗀 이름
+            string dir = NewDir(), exe = Path.Combine(dir, "Lethal Company.exe");
+            File.WriteAllText(exe, "");
+            var r = new AppResolver(new Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase));
+            string id = r.Register(exe, 0, 0);
+            True("ID는 그대로", id == "lethal company.exe");
+            True("이름에서 .exe를 뗌 (실제 " + r.NameOf(id) + ")", r.NameOf(id) == "Lethal Company");
+
+            // 이미 "이름.exe"로 적힌 기록도 읽을 때 같게
+            var w = new SessionWriter(dir);
+            w.AppendAppInfo(new List<AppInfo> {
+                new AppInfo { Id = "old.exe", Name = "Old.exe", Path = "", FirstSeen = new DateTime(2026, 3, 10) },
+                new AppInfo { Id = "b.exe", Name = "Bandizip", Path = "", FirstSeen = new DateTime(2026, 3, 10) } });
+            var info = w.LoadAppInfo();
+            True("옛 기록의 이름도", info["old.exe"].Name == "Old" && info["b.exe"].Name == "Bandizip");
         }
 
         static void T62_AppIdCollision()

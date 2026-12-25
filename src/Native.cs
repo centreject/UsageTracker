@@ -234,6 +234,18 @@ namespace UsageTracker
             return unchecked((uint)Environment.TickCount - lii.dwTime);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct SYSTEMTIME { public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds; }
+        [DllImport("kernel32.dll")] static extern void GetLocalTime(out SYSTEMTIME t);
+
+        /// <summary>Windows가 지금 보여 주는 벽시계 시각 (시간대를 바꾸면 바로 반영된다).</summary>
+        public static DateTime LocalTime()
+        {
+            SYSTEMTIME t;
+            GetLocalTime(out t);
+            return new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second, t.Milliseconds);
+        }
+
         public static void TrimMemory()
         {
             EmptyWorkingSet(GetCurrentProcess());

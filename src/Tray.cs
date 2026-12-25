@@ -51,7 +51,16 @@ namespace UsageTracker
         }
 
         public void Add(string tip) { var d = Data(tip); Native.Shell_NotifyIcon(0 /*NIM_ADD*/, ref d); }
-        public void Update(string tip) { var d = Data(tip); Native.Shell_NotifyIcon(1 /*NIM_MODIFY*/, ref d); }
+
+        /// <summary>
+        /// 툴팁을 고친다. 아이콘이 없으면 다시 넣는다: 로그인 직후처럼 탐색기가 바쁘면 등록이 실패하는데, 그대로 두면 다시 켤 때까지 아이콘이 없다.
+        /// </summary>
+        public void Update(string tip)
+        {
+            var d = Data(tip);
+            if (!Native.Shell_NotifyIcon(1 /*NIM_MODIFY*/, ref d)) Native.Shell_NotifyIcon(0 /*NIM_ADD*/, ref d);
+        }
+
         public void Remove() { var d = Data(""); Native.Shell_NotifyIcon(2 /*NIM_DELETE*/, ref d); }
 
         /// <summary>오른쪽 클릭 메뉴를 띄우고 고른 명령을 돌려준다 (0 = 취소).</summary>
