@@ -77,6 +77,7 @@ namespace UsageTracker.Ui
         readonly LinkLabel errorLink = new LinkLabel();
         DateTime todaySeen = DateTime.Today;
         readonly Timer refreshTimer = new Timer { Interval = 60000 };
+        bool refreshSkipped;   // 최소화해 둔 동안 새로 고침을 건너뜀
         Font titleFont, boldFont;
         // 앱 목록 글자 크기 (Ctrl+휠). 글꼴·아이콘·열 너비를 함께 키운다
         int listZoom = 100;
@@ -116,16 +117,9 @@ namespace UsageTracker.Ui
             Themer.Apply(this, theme);
             refreshTimer.Tick += (s, e) =>
             {
-                if (inDialog || uninstalled) return;
-                // 연 채로 자정이 지나면: "오늘"을 보고 있었다면 새 오늘로 넘어간다
-                if (DateTime.Today != todaySeen)
-                {
-                    if (anchor == todaySeen) anchor = DateTime.Today;
-                    todaySeen = DateTime.Today;
-                    RefreshData();
-                    return;
-                }
-                if (IsCurrentPeriod()) RefreshData();
+                // 최소화해 둔 동안은 쉰다: 새로 고칠 때마다 기록 프로그램이 디스크에 쓴다. 되돌리면 바로 새로 고친다 (OnResize)
+                if (WindowState == FormWindowState.Minimized) refreshSkipped = true;
+                else RefreshIfCurrent();
             };
             refreshTimer.Start();
             // Windows 라이트·다크 설정이 바뀌면 따라간다
