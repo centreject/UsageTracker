@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace UsageTracker.Ui
@@ -8,7 +9,7 @@ namespace UsageTracker.Ui
     /// <summary>
     /// 화면 모드 메인 창. 위에서부터: 기간 탭·이동 / 타임라인(일 탭만) / 목록 + 상세 / 시간대별 그래프 / 요약.
     /// </summary>
-    sealed partial class MainForm : Form
+    sealed partial class MainForm : ThemedForm
     {
         public const string WindowTitle = "사용 시간 기록";
 
@@ -43,6 +44,7 @@ namespace UsageTracker.Ui
         AppCatalog catalog;
         HashSet<string> excludedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IconCache icons;
+        readonly IconStore iconStore;
         readonly ImageList images = new ImageList { ColorDepth = ColorDepth.Depth32Bit };
         Period period = Period.Day;
         DateTime anchor = DateTime.Today;
@@ -108,7 +110,8 @@ namespace UsageTracker.Ui
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             baseIconSize = ScalePx(16);
-            icons = new IconCache(baseIconSize);
+            iconStore = new IconStore(dataDir);
+            icons = new IconCache(baseIconSize, iconStore);
             images.ImageSize = new Size(baseIconSize, baseIconSize);
 
             BuildLayout();
@@ -165,7 +168,12 @@ namespace UsageTracker.Ui
             sortAsc = prefs.SortAsc;
             if (sortCol == 2 && !prefs.ShowRunning) { sortCol = 1; sortAsc = false; }   // 숨긴 열로 정렬돼 있지 않게
             SetListZoom(prefs.ListZoom);
-            FormClosing += (s, e) => { if (!uninstalled) SavePrefs(); };
+            FormClosing += (s, e) =>
+            {
+                if (uninstalled) return;
+                SavePrefs();
+                if (catalog != null) iconStore.Save(catalog.Info.Values.Select(a => a.Path));
+            };
 
             Load += (s, e) =>
             {
@@ -237,7 +245,7 @@ namespace UsageTracker.Ui
             ratioColWidth = (int)Math.Round(ratioColWidth * r);
             baseIconSize = (int)Math.Round(16 * newDpi / 96.0);
             var oldIcons = icons;
-            icons = new IconCache(baseIconSize);
+            icons = new IconCache(baseIconSize, iconStore);
             ApplyListIcons();
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
             RefreshData();
@@ -292,7 +300,7 @@ namespace UsageTracker.Ui
         {
             int size = Math.Max(8, (int)Math.Round(baseIconSize * listZoom / 100.0));
             var old = listIcons;
-            listIcons = size == baseIconSize ? null : new IconCache(size);
+            listIcons = size == baseIconSize ? null : new IconCache(size, iconStore);
             if (images.ImageSize.Width != size) images.ImageSize = new Size(size, size);
             if (old != null) old.Dispose();
         }

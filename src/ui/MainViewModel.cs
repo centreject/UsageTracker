@@ -101,12 +101,14 @@ namespace UsageTracker.Ui
 
         void Build(AppCatalog catalog, Func<string, double> hueOf)
         {
-            index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // 저장해 둔 아이콘이 없는 처음 한 번은 exe마다 백신 검사를 기다리므로 여러 개를 동시에 (68개: 하나씩 약 10초, 동시에 약 2초)
+            var hues = catalog.Info.Keys.AsParallel().Select(id => new { id, hue = hueOf(id) }).ToDictionary(x => x.id, x => x.hue, StringComparer.OrdinalIgnoreCase);
+            index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // 위에서 기다리는 동안 Sync가 끼어들어 비워도 되게 여기서 만든다
             var palette = Theme.ReferencePalette;
             var uses = new int[palette.Length];
             foreach (var id in catalog.Info.Keys.OrderBy(k => catalog.SlotOf(k)))
             {
-                double hue = hueOf(id);
+                double hue = hues[id];
                 int least = uses.Min(), best = -1; double bestD = double.MaxValue;
                 for (int i = 0; i < palette.Length; i++)
                 {

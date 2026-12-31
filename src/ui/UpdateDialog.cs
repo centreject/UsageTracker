@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>새 버전 안내 팝업: 지금 업데이트 / 나중에, "이 버전은 다시 알리지 않기".</summary>
-    sealed class UpdateDialog : Form
+    sealed class UpdateDialog : ThemedForm
     {
         readonly CheckBox skip = new Themer.ThemedCheckBox { Text = "이 버전은 다시 알리지 않기 (더 새 버전이 나오면 다시 알립니다)", AutoSize = true };
         public bool SkipThisVersion { get { return skip.Checked; } }

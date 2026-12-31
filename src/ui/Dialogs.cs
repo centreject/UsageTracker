@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>이름 입력 창 (이름 바꾸기·합치기). "원래 이름으로"를 누르면 빈 문자열을 돌려준다.</summary>
-    sealed class NameDialog : Form
+    sealed class NameDialog : ThemedForm
     {
         readonly TextBox box = new TextBox();
         public string Value { get { return box.Text; } }

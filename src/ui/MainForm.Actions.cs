@@ -280,7 +280,7 @@ namespace UsageTracker.Ui
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            if (sum != null) RefreshIfCurrent();   // 다시 앞으로 올 때 최신으로
+            if (Opened) RefreshIfCurrent();   // 다시 앞으로 올 때 최신으로 (처음 뜰 때는 Load에서 방금 읽었다: 또 읽으면 그만큼 늦게 그려진다)
         }
 
         /// <summary>최소화를 풀면 쉬는 동안 밀린 새로 고침을 한다. 활성화 없이 되돌아올 수도 있어(Win+D 등) OnActivated만으로는 모자란다.</summary>

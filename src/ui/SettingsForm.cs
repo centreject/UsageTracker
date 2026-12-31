@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>설정 창: 자리 비움 기준, 자동 시작, 데이터 폴더, 전체 기록 초기화, 제거 준비.</summary>
-    sealed class SettingsForm : Form
+    sealed class SettingsForm : ThemedForm
     {
         readonly string dataDir;
         readonly bool devMode;

@@ -130,6 +130,8 @@ namespace UsageTracker
                 { "T71 무작위 사용: 겹침·잔 시간·닫히지 않은 구간 없음", T71_RandomUsage },
                 { "T72 시청 중 조용한 장면·잠깐 앞에 뜬 창 뒤에도 이어짐", T72_WatchSurvivesShortBreak },
                 { "T73 작업 표시줄이 맨 앞일 때 시청, 위에 있는 기록 제외 앱 창은 건너뜀", T73_WatchWithoutFrontApp },
+                { "T74 아이콘 저장 파일: 다음부터 exe를 열지 않음, 바뀐 exe·깨진 파일은 다시 꺼냄", T74_IconStore },
+                { "T75 앱 색을 처음 정할 때 아이콘을 동시에 꺼내도 색은 같음", T75_ColorsInParallel },
             };
             if (seedsArg != null)
             {

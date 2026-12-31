@@ -791,6 +791,80 @@ namespace UsageTracker
             }
         }
 
+        static string Pixels(System.Drawing.Image img)
+        {
+            if (img == null) return null;
+            using (var b = new System.Drawing.Bitmap(img))
+            {
+                var sb = new StringBuilder(b.Width + "x" + b.Height);
+                for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) sb.Append(',').Append(b.GetPixel(x, y).ToArgb());
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>한 번 꺼낸 아이콘은 다음부터 exe를 열지 않고 쓴다 (열 때마다 백신이 파일을 검사해 통계 창이 몇 초씩 늦었다).</summary>
+        static void T74_IconStore()
+        {
+            string dir = NewDir(), file = Path.Combine(dir, Ui.IconStore.FileName), exe = Path.Combine(dir, "a.exe");
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string other = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            File.Copy(self, exe);
+            string want, changed;
+            using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(exe)) want = Pixels(ico.ToBitmap());
+            using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(other)) changed = Pixels(ico.ToBitmap());
+            True("시험에 쓸 두 아이콘이 다르다", want != changed);
+
+            var store = new Ui.IconStore(dir);
+            True("처음에는 exe에서 꺼낸다", Pixels(store.Get(exe)) == want);
+            store.Save(new[] { exe });
+            using (new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.None))   // 아무도 열 수 없게 잠근다
+                True("다음 실행에서는 exe를 열지 않고 같은 그림", Pixels(new Ui.IconStore(dir).Get(exe)) == want);
+
+            var written = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
+            store = new Ui.IconStore(dir);
+            store.Get(exe); store.Save(new[] { exe });
+            True("바뀐 것이 없으면 다시 쓰지 않는다", File.Exists(file) && File.GetLastWriteTimeUtc(file) == written);
+
+            File.Copy(other, exe, true);
+            store = new Ui.IconStore(dir);
+            True("exe가 바뀌면 다시 꺼낸다", Pixels(store.Get(exe)) == changed);
+            True("exe가 없으면 null", store.Get(Path.Combine(dir, "none.exe")) == null);
+            store.Save(new string[0]);
+            True("목록에 없는 앱은 남기지 않는다", File.Exists(file) && new FileInfo(file).Length == 0);
+
+            File.WriteAllText(file, exe + "\t1\t2\t!!!\r\n쓰다 만 줄");
+            True("깨진 파일이면 다시 꺼낸다", Pixels(new Ui.IconStore(dir).Get(exe)) == changed);
+            DataMaintenance.ResetAll(dir);
+            True("기록을 초기화하면 아이콘 파일도 지운다", !File.Exists(file));
+        }
+
+        /// <summary>처음 한 번은 모든 앱의 아이콘을 꺼내야 하므로 여러 개를 동시에 한다. 끝나는 순서가 달라도 앱 색은 같아야 한다.</summary>
+        static void T75_ColorsInParallel()
+        {
+            string dir = NewDir();
+            var sb = new StringBuilder("V\t1\r\n");
+            for (int i = 0; i < 40; i++) sb.Append("app" + i + ".exe\tApp" + i + "\t\t2026-12-01 09:" + i.ToString("00") + ":00\r\n");
+            File.WriteAllText(Path.Combine(dir, "appinfo.tsv"), sb.ToString(), AtomicFile.Utf8NoBom);
+            var cat = new AppCatalog(dir);
+            var theme = Ui.Theme.Light();
+            Func<string, int> number = id => int.Parse(id.Substring(3, id.Length - 7));
+            Func<string, double> hue = id => number(id) % 7 == 0 ? double.NaN : number(id) * 53 % 360;
+            int running = 0, most = 0;
+            object gate = new object();
+            Func<string, double> slow = id =>
+            {
+                lock (gate) most = Math.Max(most, ++running);
+                System.Threading.Thread.Sleep(5 + number(id) * 7 % 20);
+                lock (gate) running--;
+                return hue(id);
+            };
+            var a = new Ui.AppColorIndex(); var b = new Ui.AppColorIndex();
+            bool same = true;
+            foreach (var id in cat.Info.Keys) same &= a.ColorOf(id, "::hidden", cat, theme, slow) == b.ColorOf(id, "::hidden", cat, theme, hue);
+            True("아이콘 색을 여러 개 동시에 구한다 (동시에 " + most + "개)", most > 1 || Environment.ProcessorCount == 1);
+            True("끝나는 순서와 상관없이 앱 색이 같다", same && cat.Info.Count == 40);
+        }
+
         sealed class TestHourlyChart : Ui.HourlyChart
         {
             public void ClickAt(int x, int y) { OnMouseClick(new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, x, y, 0)); }
