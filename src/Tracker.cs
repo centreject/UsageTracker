@@ -36,8 +36,8 @@ namespace UsageTracker
         HashSet<string> excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // 기록하지 않을 앱 ID
         DateTime usedDay; double usedTodayClosed;   // 트레이 툴팁용: 오늘 닫힌 PC 사용(U) 시간 합계
 
-        // 입력 없이 맨 앞 창이 바뀌어(알림 창이 앞으로 오는 등) 닫힌 활성 구간. 바로 쓰면 뒤이어 자리 비움이 됐을 때
-        // 마지막 입력 시각까지 되감지 못하므로, 입력이 돌아오면 그대로, 자리 비움이 되면 마지막 입력 시각까지만 쓴다.
+        // 입력 없이 맨 앞 창이 바뀌어(알림 창이 앞으로 오는 등) 닫힌 활성 구간에서 마지막 입력 뒤의 부분. 바로 쓰면 뒤이어
+        // 자리 비움이 됐을 때 되감지 못하므로, 입력이 돌아오면 그대로 쓰고 자리 비움이 되면 버린다. 파일에는 아직 아무 줄도 없다.
         sealed class Held { public Segment Seg; public long EndTs; }
         readonly List<Held> held = new List<Held>();
 
@@ -416,6 +416,7 @@ namespace UsageTracker
             }
 
             var audioApps = env.AudioApps();
+            audioApps.ExceptWith(excluded);   // 기록 제외 앱의 창이 그 아래에서 보는 영상을 가로채지 않게
 
             // 자리 비움 판정: 입력이 없어도 맨 앞 앱이 소리를 내거나 전체 화면이면 사용 중으로 본다
             if (!idle && !locked)
@@ -425,14 +426,12 @@ namespace UsageTracker
                 if (exception) { lastExceptionTs = ts; SettleHeld(ts); SetWatch(null, ts, now); }
                 else if (idleMs >= IdleThresholdMs)
                 {
-                    // 입력이 없어도 다른 모니터에 보이는 창으로 소리를 내는 앱이 있으면 그 앱을 보고 있는 것으로 본다
+                    // 입력이 없어도 보이는 창으로 소리를 내는 앱이 있으면 그 앱을 보고 있는 것으로 본다
                     string watched = audioApps.Count == 0 ? null : env.WatchedApp(fgHwnd, audioApps);
-                    if (watched != null && excluded.Contains(watched)) watched = null;
                     if (watched != null)
                     {
                         // 시청은 마지막 입력 때부터로 보되, 예외 구간·현재 구간 시작·일시정지/잠금/절전/자정 경계 이전으로는 되감지 않는다
-                        long at = ts - Clock.MsToTs(idleMs);
-                        if (lastExceptionTs > at) at = Math.Min(lastExceptionTs, ts);
+                        long at = ConfirmedTs(ts, idleMs);
                         if (active != null && at < active.StartTs) at = active.StartTs;
                         if (used != null && at < used.StartTs) at = used.StartTs;
                         if (activeFloorTs > at) at = Math.Min(activeFloorTs, ts);
@@ -441,7 +440,9 @@ namespace UsageTracker
                         if (watchApp == null) SetWatch(watched, at, now.AddSeconds(-(double)(ts - at) / Stopwatch.Frequency));
                         else SetWatch(watched, ts, now);
                     }
-                    else { SetWatch(null, ts, now, false); EnterIdle(ts, idleMs); }
+                    // 조용한 장면이나 잠깐 앞에 뜬 창일 수 있으므로 소리·전체 화면이 마지막으로 확인된 때부터도 기준 시간만큼 기다린다.
+                    // 바로 자리 비움으로 보면 입력이 돌아올 때까지 남은 영상이 통째로 빠진다. 기다린 시간은 EnterIdle이 되감는다
+                    else if (ts - ConfirmedTs(ts, idleMs) >= Clock.MsToTs(IdleThresholdMs)) { SetWatch(null, ts, now, false); EnterIdle(ts, idleMs); }
                 }
                 else SetWatch(null, ts, now);
             }
@@ -468,12 +469,16 @@ namespace UsageTracker
             return true;
         }
 
+        /// <summary>PC 앞에 있던 것이 마지막으로 확인된 시각: 마지막 입력, 또는 그 뒤에 소리·전체 화면 예외(영상 시청)가 있었으면 그때.</summary>
+        long ConfirmedTs(long ts, uint idleMs)
+        {
+            return Math.Max(ts - Clock.MsToTs(idleMs), Math.Min(lastExceptionTs, ts));
+        }
+
         void EnterIdle(long ts, uint idleMs)
         {
             idle = true;
-            long at = ts - Clock.MsToTs(idleMs);   // 마지막 입력 시점까지만 집계
-            // 영상 시청(소리·전체 화면 예외) 뒤 재생이 끝나 자리 비움이 됐을 때, 시청 시간까지 되감아 지우지 않는다
-            if (lastExceptionTs > at) at = Math.Min(lastExceptionTs, ts);
+            long at = ConfirmedTs(ts, idleMs);   // 그 뒤는 세지 않는다
             ClearException();
             CommitHeld(at);   // 입력 없이 창이 바뀌어 보류한 구간도 마지막 입력 시각까지만
             if (active != null) { Close(active, Math.Max(at, active.StartTs)); active = null; }
@@ -535,11 +540,16 @@ namespace UsageTracker
             string want = ActiveAllowed ? (watchApp ?? fgApp) : null;
             if (active != null && !string.Equals(active.AppId, want, StringComparison.OrdinalIgnoreCase))
             {
-                // 활성이 허용된 채 앱만 바뀌었는데 한동안 입력이 없었다면(입력 없는 창 바뀜) 보류한다
-                if (ActiveAllowed && watchApp == null && env.IdleMs() >= HoldWithoutInputMs)
-                    held.Add(new Held { Seg = active, EndTs = ts });
-                else
-                    Close(active, ts);
+                // 활성이 허용된 채 앱만 바뀌었는데 한동안 입력이 없었다면(입력 없는 창 바뀜) 확인된 때까지만 바로 쓰고 나머지는 보류한다.
+                // 통째로 보류하면 파일에는 열림(O) 줄만 남아, 저장한 뒤 비정상 종료했을 때 바뀐 뒤 앱과 겹쳐 저장 시각까지 늘어난다
+                long sure = ts;
+                if (ActiveAllowed && watchApp == null)
+                {
+                    uint idleMs = env.IdleMs();
+                    if (idleMs >= HoldWithoutInputMs) sure = Math.Max(active.StartTs, ConfirmedTs(ts, idleMs));
+                }
+                if (sure < ts) held.Add(new Held { Seg = Segment.Open('A', active.AppId, Clock.EndOf(active, sure), sure), EndTs = ts });
+                Close(active, sure);
                 active = null;
                 activeFloorTs = ts;
             }
@@ -593,8 +603,7 @@ namespace UsageTracker
         void SettleHeld(long ts)
         {
             if (held.Count == 0) return;
-            long confirmedTs = ts - Clock.MsToTs(env.IdleMs());
-            if (lastExceptionTs > confirmedTs) confirmedTs = Math.Min(lastExceptionTs, ts);
+            long confirmedTs = ConfirmedTs(ts, env.IdleMs());
             while (held.Count > 0 && held[0].EndTs <= confirmedTs)
             {
                 Close(held[0].Seg, held[0].EndTs);

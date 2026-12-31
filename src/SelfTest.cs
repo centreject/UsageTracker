@@ -36,7 +36,8 @@ namespace UsageTracker
             public HashSet<string> AudioApps() { return new HashSet<string>(Audio, StringComparer.OrdinalIgnoreCase); }
             public HashSet<string> VisibleApps() { return new HashSet<string>(Visible, StringComparer.OrdinalIgnoreCase); }
             public string Watched;           // 다른 모니터에 보이는 창으로 소리를 내는 앱 (시청 시험)
-            public string WatchedApp(IntPtr fg, HashSet<string> audio) { return Watched != null && audio.Contains(Watched) ? Watched : null; }
+            public string WatchedAbove;      // Watched보다 위에 있는, 소리를 내는 다른 창
+            public string WatchedApp(IntPtr fg, HashSet<string> audio) { return Array.Find(new[] { WatchedAbove, Watched }, id => id != null && audio.Contains(id)); }
             public string NameOf(string id) { return id; }
             public List<AppInfo> NewApps { get { return none; } }
             public void ResetApps() { }
@@ -127,6 +128,8 @@ namespace UsageTracker
                 { "T69 버전 정보 없는 exe의 이름", T69_NameWithoutExe },
                 { "T70 쓰던 중 전원이 꺼져 끝줄이 깨진 기록 파일", T70_TornLastLine },
                 { "T71 무작위 사용: 겹침·잔 시간·닫히지 않은 구간 없음", T71_RandomUsage },
+                { "T72 시청 중 조용한 장면·잠깐 앞에 뜬 창 뒤에도 이어짐", T72_WatchSurvivesShortBreak },
+                { "T73 작업 표시줄이 맨 앞일 때 시청, 위에 있는 기록 제외 앱 창은 건너뜀", T73_WatchWithoutFrontApp },
             };
             if (seedsArg != null)
             {

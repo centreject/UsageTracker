@@ -9,7 +9,8 @@ namespace UsageTracker
     {
         static void T71_RandomUsage()
         {
-            var seeds = new List<int> { 72, 107, 235, 274, 394, 1118, 1120, 1204, 1271, 1299 };   // 1.0.1에서 어긋났던 시드
+            var seeds = new List<int> { 72, 107, 235, 274, 394, 1118, 1120, 1204, 1271, 1299,   // 1.0.1에서 어긋났던 시드
+                7972 };   // 보류 중 저장한 뒤 비정상 종료 (T63의 6)
             for (int s = 1; s <= 20; s++) seeds.Add(s);
             RandomUsages(seeds);
         }

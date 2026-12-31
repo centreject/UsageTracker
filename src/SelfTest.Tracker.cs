@@ -81,7 +81,7 @@ namespace UsageTracker
             TicksTo(env, t, 450);                 // 420초 주기까지 전체 화면 유지
             True("전체 화면이면 자리 비움 아님", !t.IsIdle);
             env.Full = false;
-            TicksTo(env, t, 500);                 // 480초 주기에서 판정 → 전체 화면 시청 시간(420초)은 보존
+            TicksTo(env, t, 750);                 // 720초 주기(마지막 전체 화면 확인 + 300초)에서 판정 → 전체 화면 시청 시간(420초)은 보존
             True("전체 화면이 끝나면 자리 비움", t.IsIdle);
             t.Shutdown();
             var s = Sum(dir, env.Base);
@@ -206,7 +206,7 @@ namespace UsageTracker
             TicksTo(env, t, 700);                 // 660초 주기까지 소리 재생으로 활성 유지
             True("소리 재생 중 활성 유지", !t.IsIdle);
             env.Audio.Clear();                    // 영상 종료
-            TicksTo(env, t, 750);                 // 720초 주기에서 자리 비움 진입
+            TicksTo(env, t, 970);                 // 960초 주기(마지막 소리 확인 + 300초)에서 자리 비움 진입
             True("소리 끝난 뒤 자리 비움", t.IsIdle);
             t.Shutdown();
             var s = Sum(dir, env.Base);
@@ -403,7 +403,7 @@ namespace UsageTracker
             env2.At(100);
             TicksTo(env2, t2, 600);
             env2.Audio.Clear();
-            TicksTo(env2, t2, 700);
+            TicksTo(env2, t2, 910);
             True("소리 끝나면 자리 비움", t2.IsIdle);
             t2.Shutdown();
             Near("영상 앱 활성: 100–600", 500, Get(Sum(dir2, env2.Base).Active, "v.exe"));
@@ -703,7 +703,21 @@ namespace UsageTracker
             Near("영상 시청 중 보류 정산 뒤 비정상 종료해도 중복 집계 없음", 295, Get(s.Active, "a.exe"));
             Near("잠깐 뜬 알림 창 시간 보존", 5, Get(s.Active, "b.exe"));
 
-            // 6) 자체 업데이트가 남긴 옛 실행 파일 이름은 원래 앱 ID로
+            // 6) 보류 중에 저장한 뒤 비정상 종료: 확실한 부분(마지막 입력까지)만 남고, 바뀐 뒤 앱과 겹치지 않음
+            env = NewEnv(); dir = NewDir();
+            env.Windows[(IntPtr)1] = "a.exe"; env.Windows[(IntPtr)2] = "b.exe"; env.Windows[(IntPtr)3] = "c.exe";
+            t = NewTracker(env, dir);
+            env.At(100); t.Flush();                                                        // a.exe O 줄 기록
+            env.T = 200; env.FgHwnd = (IntPtr)2; t.OnForeground((IntPtr)2); t.Flush();     // 입력 없이 바뀜 → 보류, b.exe O 줄 기록
+            env.T = 250; env.FgHwnd = (IntPtr)3; t.OnForeground((IntPtr)3);                // 또 바뀜 (b.exe는 전부 입력 없는 시간)
+            env.T = 300; t.Flush();
+            env.T = 310; t2 = NewTracker(env, dir); t2.Shutdown();
+            s = Sum(dir, env.Base);
+            Near("바뀌기 전 앱은 마지막 입력까지", 100, Get(s.Active, "a.exe"));
+            Near("입력 없이 지나간 앱은 없음", 0, Get(s.Active, "b.exe"));
+            Near("마지막 앱은 저장 시각까지", 50, Get(s.Active, "c.exe"));
+
+            // 7) 자체 업데이트가 남긴 옛 실행 파일 이름은 원래 앱 ID로
             True("X.exe.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.old") == "usagetracker.exe");
             True("X.exe.<시각>.old → x.exe", AppResolver.IdOf(@"C:\p\UsageTracker.exe.20261209141236.old") == "usagetracker.exe");
             True("다른 이름은 그대로", AppResolver.IdOf(@"C:\p\Setup.EXE") == "setup.exe" && AppResolver.IdOf(@"C:\p\notes.old") == "notes.old");
@@ -893,6 +907,77 @@ namespace UsageTracker
             cached.GetType().GetField("m_localTimeZone", F).SetValue(cached, tz);
             var year = cached.GetType().GetField("m_oneYearLocalFromUtc", F);
             year.SetValue(cached, year.FieldType.GetConstructors(F)[0].Invoke(new object[] { DateTime.UtcNow.Year, tz.BaseUtcOffset, null }));
+        }
+
+        // 조용한 장면이나 잠깐 앞에 뜬 창 때문에 시청이 끝난 것으로 보면, 입력이 돌아올 때까지 남은 영상이 통째로 빠진다
+        static void T72_WatchSurvivesShortBreak()
+        {
+            // 15분 뒤 4분 동안 조용하다가 다시 소리가 남 (1시간 내내 입력 없음)
+            var env = NewEnv(); string dir = NewDir();
+            env.Audio.Add("a.exe");
+            var t = NewTracker(env, dir);
+            TicksTo(env, t, 900); env.Audio.Clear();
+            TicksTo(env, t, 1140); env.Audio.Add("a.exe");
+            TicksTo(env, t, 3600); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("조용한 장면 뒤에도 활성 이어짐", 3600, Get(s.Active, "a.exe"));
+            Near("PC 사용도 이어짐", 3600, s.PcUsed);
+
+            // 전체 화면 영상 위로 입력 없이 다른 창이 90초 동안 앞에 뜸
+            var env2 = NewEnv(); string dir2 = NewDir();
+            IntPtr video = (IntPtr)1, popup = (IntPtr)2;
+            env2.Windows[video] = "v.exe"; env2.Windows[popup] = "popup.exe"; env2.Full = true;
+            var t2 = NewTracker(env2, dir2);
+            TicksTo(env2, t2, 890);
+            env2.Full = false; env2.FgHwnd = popup; t2.OnForeground(popup);
+            TicksTo(env2, t2, 980);
+            env2.Full = true; env2.FgHwnd = video; t2.OnForeground(video);
+            TicksTo(env2, t2, 3600); t2.Shutdown();
+            var s2 = Sum(dir2, env2.Base);
+            Near("다른 창이 앞에 있던 90초만 빼고 영상에", 3510, Get(s2.Active, "v.exe"));
+            Near("앞에 뜬 창", 90, Get(s2.Active, "popup.exe"));
+            Near("PC 사용 이어짐", 3600, s2.PcUsed);
+
+            // 보조 모니터 시청도 마찬가지
+            var env3 = NewEnv(); string dir3 = NewDir();
+            env3.Audio.Add("v.exe"); env3.Watched = "v.exe";
+            var t3 = NewTracker(env3, dir3);
+            env3.At(100);
+            TicksTo(env3, t3, 900); env3.Audio.Clear();
+            TicksTo(env3, t3, 1140); env3.Audio.Add("v.exe");
+            TicksTo(env3, t3, 2000); env3.At(2000); t3.IdlePoll(); t3.Shutdown();
+            Near("보조 모니터 시청 이어짐", 1900, Get(Sum(dir3, env3.Base).Active, "v.exe"));
+
+            // 기준 시간이 지나도 소리가 돌아오지 않으면 자리 비움. 기다린 시간은 넣지 않고 마지막으로 들린 때까지만
+            var env4 = NewEnv(); string dir4 = NewDir();
+            env4.Audio.Add("a.exe");
+            var t4 = NewTracker(env4, dir4);
+            TicksTo(env4, t4, 900); env4.Audio.Clear();
+            TicksTo(env4, t4, 1199);
+            True("기준 시간 전에는 기다림", !t4.IsIdle);
+            TicksTo(env4, t4, 1200);
+            True("기준 시간이 지나면 자리 비움", t4.IsIdle);
+            TicksTo(env4, t4, 3600); t4.Shutdown();
+            var s4 = Sum(dir4, env4.Base);
+            Near("마지막으로 들린 때까지만 활성", 900, Get(s4.Active, "a.exe"));
+            Near("PC 사용도 거기까지", 900, s4.PcUsed);
+        }
+
+        // 소리를 내는 창이 여럿이면 위에 있는 창부터 고른다. 기록 제외 앱의 창이 위에 있어도 그 아래에서 보던 영상은 센다
+        static void T73_WatchWithoutFrontApp()
+        {
+            var env = NewEnv(); string dir = NewDir();
+            env.Fg = null;                        // 작업 표시줄이 맨 앞 (앱으로 잡히지 않음)
+            env.Audio.Add("v.exe"); env.Watched = "v.exe";
+            env.Audio.Add("secret.exe"); env.WatchedAbove = "secret.exe";
+            var t = NewTracker(env, dir);
+            t.SetExcluded(new[] { "secret.exe" });
+            env.At(100);                          // 마지막 입력
+            TicksTo(env, t, 1000); t.Shutdown();
+            var s = Sum(dir, env.Base);
+            Near("마지막 입력 때부터 보던 영상에", 900, Get(s.Active, "v.exe"));
+            Near("기록 제외 앱은 없음", 0, Get(s.Active, "secret.exe"));
+            Near("PC 사용 이어짐", 1000, s.PcUsed);
         }
     }
 }
