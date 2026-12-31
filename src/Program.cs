@@ -190,7 +190,7 @@ namespace UsageTracker
             return "\"" + arg + new string('\\', bs) + "\"";
         }
 
-        /// <summary>진단(--probe=파일): 소리 세션 상태와 지금 소리를 내는 pid, 보이는 앱의 ID(실행기 구분 포함), 맨 앞 앱.</summary>
+        /// <summary>진단(--probe=파일): 소리 세션 상태와 지금 소리를 내는 pid, 보이는 앱의 ID(실행기 구분 포함), 맨 앞 앱, 입력이 없으면 보고 있는 것으로 칠 앱.</summary>
         static void Probe(string path)
         {
             var lines = new System.Collections.Generic.List<string>(Audio.Describe());
@@ -198,7 +198,10 @@ namespace UsageTracker
             var resolver = new AppResolver(new System.Collections.Generic.Dictionary<string, AppInfo>(StringComparer.OrdinalIgnoreCase));
             var env = new RealEnv(resolver);
             foreach (var id in env.VisibleApps()) lines.Add("visible app: " + id + " = " + resolver.NameOf(id));
-            lines.Add("foreground app: " + resolver.ForegroundApp(Native.GetForegroundWindow()));
+            IntPtr fg = Native.GetForegroundWindow();
+            lines.Add("foreground app: " + resolver.ForegroundApp(fg));
+            lines.Add("watched app: " + env.WatchedApp(fg, env.AudioApps()));
+            lines.Add("screen kept on: " + Native.DisplayRequired());
             File.WriteAllLines(path, lines.ToArray(), new System.Text.UTF8Encoding(true));
         }
 

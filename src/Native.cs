@@ -246,6 +246,15 @@ namespace UsageTracker
             return new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second, t.Milliseconds);
         }
 
+        [DllImport("powrprof.dll")] static extern int CallNtPowerInformation(int level, IntPtr input, int inputSize, out uint output, int outputSize);
+
+        /// <summary>화면을 켜 두라고 요청한 프로그램이 있는지 (영상 재생 등). 모든 프로그램의 요청을 합친 상태이고, 관리자 권한이 필요 없다.</summary>
+        public static bool DisplayRequired()
+        {
+            uint state;
+            return CallNtPowerInformation(16 /*SystemExecutionState*/, IntPtr.Zero, 0, out state, 4) == 0 && (state & 2 /*ES_DISPLAY_REQUIRED*/) != 0;
+        }
+
         public static void TrimMemory()
         {
             EmptyWorkingSet(GetCurrentProcess());
