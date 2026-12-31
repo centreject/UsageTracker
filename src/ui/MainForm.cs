@@ -49,7 +49,6 @@ namespace UsageTracker.Ui
         Period period = Period.Day;
         DateTime anchor = DateTime.Today;
         UsageSummary sum;
-        Dictionary<string, double> rawActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         List<Row> rows = new List<Row>();
         int sortCol = 1;
         bool sortAsc;
@@ -263,6 +262,7 @@ namespace UsageTracker.Ui
             if (zoom == listZoom && listFont != null) return;
             double r = (double)zoom / listZoom;
             listZoom = zoom;
+            list.BeginUpdate();   // 글꼴·아이콘·열 너비를 다 바꾼 뒤 한 번만 그린다
             ApplyListFont();
             ApplyListIcons();
             if (r != 1)
@@ -278,7 +278,7 @@ namespace UsageTracker.Ui
             }
             ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
             FitNameColumn();
-            list.Invalidate();
+            list.EndUpdate();
         }
 
         void ApplyListFont()

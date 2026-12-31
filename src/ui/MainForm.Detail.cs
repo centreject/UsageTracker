@@ -78,29 +78,105 @@ namespace UsageTracker.Ui
         }
 
         string lastDetailKey;
+        List<Control[]> detailRows = new List<Control[]>();   // 지금 보이는 줄 (왼쪽, 오른쪽. 오른쪽이 null이면 두 칸을 걸친 줄)
+        List<Control[]> newRows;                              // 만드는 중인 줄
 
-        // 오른쪽 패널을 새로 만드는 동안은 그리지 않고, 다 만든 뒤 한 번에 그린다 (1분마다 새로 고칠 때 깜빡이지 않게)
-        void ShowDetail(string key) { Redraw.Run(detail, () => BuildDetail(key)); }
-
-        void BuildDetail(string key)
+        /// <summary>
+        /// 오른쪽 패널을 다시 채운다. 줄을 새로 만든 뒤, 앞에서부터 모양이 같은 줄은 있던 컨트롤에 내용만 옮기고 나머지만 바꾼다:
+        /// 앱을 고를 때마다 컨트롤 20여 개의 창을 없애고 새로 만드느라 느렸다.
+        /// </summary>
+        void ShowDetail(string key)
         {
-            bool sameKey = string.Equals(key, lastDetailKey, StringComparison.OrdinalIgnoreCase);
-            int savedY = sameKey ? -detail.AutoScrollPosition.Y : 0;
-            lastDetailKey = key;
-
-            detail.SuspendLayout();
-            detail.AutoScrollPosition = Point.Empty;
-            detailTip.RemoveAll();
-            while (detail.Controls.Count > 0) detail.Controls[0].Dispose();
-            detail.RowStyles.Clear();
-            detail.RowCount = 0;
-
+            newRows = new List<Control[]>();
             if (key == null) BuildPeriodSummary();
             else if (key == HiddenKey) BuildHiddenDetail();
             else BuildAppDetail(key);
 
+            bool sameKey = string.Equals(key, lastDetailKey, StringComparison.OrdinalIgnoreCase);
+            lastDetailKey = key;
+            int keep = 0;
+            while (keep < newRows.Count && keep < detailRows.Count && SameShape(detailRows[keep], newRows[keep])) keep++;
+            if (keep == newRows.Count && keep == detailRows.Count) PutRows(keep, sameKey);
+            else Redraw.Run(detail, () => PutRows(keep, sameKey));   // 줄이 늘거나 주는 동안은 그리지 않고 한 번에
+        }
+
+        void PutRows(int keep, bool sameKey)
+        {
+            int savedY = sameKey ? -detail.AutoScrollPosition.Y : 0;
+            detail.SuspendLayout();
+            detail.AutoScrollPosition = Point.Empty;
+            for (int i = 0; i < keep; i++)
+            {
+                for (int c = 0; c < 2; c++)
+                    if (newRows[i][c] != null) { CopyContent(newRows[i][c], detailRows[i][c]); newRows[i][c].Dispose(); }
+                newRows[i] = detailRows[i];
+            }
+            for (int i = keep; i < detailRows.Count; i++)
+                foreach (var c in detailRows[i]) if (c != null) { detailTip.SetToolTip(c, null); c.Dispose(); }
+            while (detail.RowStyles.Count > keep) detail.RowStyles.RemoveAt(detail.RowStyles.Count - 1);
+            detail.RowCount = newRows.Count + 1;
+            for (int i = keep; i < newRows.Count; i++)
+            {
+                detail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                Control left = newRows[i][0], right = newRows[i][1];
+                detail.Controls.Add(left, 0, i);
+                if (right != null) { detail.Controls.Add(right, 1, i); detailTip.SetToolTip(right, right.AccessibleDescription); }
+                else detail.SetColumnSpan(left, 2);
+            }
+            // 표의 스크롤 범위에는 위아래 여백이 들어가지 않아 맨 아래 줄이 잘렸다: 그만큼의 빈 줄을 끝에 둔다
+            detail.RowStyles.Add(new RowStyle(SizeType.Absolute, detail.Padding.Vertical));
+            detailRows = newRows;
             detail.ResumeLayout(true);
+            // 스크롤 범위는 배치하기 전의 높이로 정해지고, 막대가 생기거나 없어지면 폭이 바뀌어 높이도 달라진다. 그대로일 때까지 되풀이한다:
+            // 그러지 않으면 아래쪽이 끝까지 스크롤되지 않거나 필요 없는 스크롤 막대가 남는다
+            Size range = Size.Empty;
+            for (int i = 0; i < 4 && range != detail.DisplayRectangle.Size; i++) { range = detail.DisplayRectangle.Size; detail.PerformLayout(); }
             if (savedY > 0) detail.AutoScrollPosition = new Point(0, savedY);
+        }
+
+        static bool SameShape(Control[] a, Control[] b)
+        {
+            return SameShape(a[0], b[0]) && (a[1] == null) == (b[1] == null) && (a[1] == null || SameShape(a[1], b[1]));
+        }
+
+        static bool SameShape(Control a, Control b)
+        {
+            if (a.GetType() != b.GetType() || a.Controls.Count != b.Controls.Count) return false;
+            for (int i = 0; i < a.Controls.Count; i++) if (!SameShape(a.Controls[i], b.Controls[i])) return false;
+            return true;
+        }
+
+        /// <summary>내용과 모양을 옮긴다. 눌렀을 때 할 일은 Tag에 있어 함께 옮겨진다 (OnDetailClick).</summary>
+        void CopyContent(Control from, Control to)
+        {
+            to.Text = from.Text;
+            // 따로 정한 글꼴(제목·소제목)만 옮기고 나머지는 창 글꼴을 물려받게 둔다: 배율이 다른 모니터로 옮기면 창 글꼴이 바뀐다
+            if (to is Label) to.Font = from.Font.Equals(DefaultFont) ? null : from.Font;
+            to.ForeColor = from.ForeColor;
+            to.ResetBackColor();   // 창을 연 채 테마를 바꾸면 Themer가 칸마다 바탕색을 칠해 둔다
+            to.Margin = from.Margin;
+            to.MaximumSize = from.MaximumSize;
+            to.Cursor = from.Cursor;
+            to.Tag = from.Tag;
+            if (to.AccessibleDescription != from.AccessibleDescription)
+            {
+                to.AccessibleDescription = from.AccessibleDescription;
+                detailTip.SetToolTip(to, from.AccessibleDescription);
+            }
+            var picture = to as PictureBox;
+            if (picture != null)
+            {
+                picture.Image = ((PictureBox)from).Image;
+                picture.Size = from.Size;
+                picture.Visible = picture.Image != null;
+            }
+            for (int i = 0; i < from.Controls.Count; i++) CopyContent(from.Controls[i], to.Controls[i]);
+        }
+
+        static void OnDetailClick(object sender, EventArgs e)
+        {
+            var action = ((Control)sender).Tag as Action;
+            if (action != null) action();
         }
 
         void BuildPeriodSummary()
@@ -210,7 +286,7 @@ namespace UsageTracker.Ui
                 AddHeader("묶인 앱");
                 foreach (var id in ids)
                 {
-                    double a; rawActive.TryGetValue(id, out a);
+                    double a; sum.AppActive.TryGetValue(id, out a);
                     AddField(catalog.OriginalName(id), Fmt.Long(a));
                 }
             }
@@ -220,12 +296,12 @@ namespace UsageTracker.Ui
                 if (!string.IsNullOrEmpty(path))
                 {
                     // 긴 경로가 단어 중간에서 끊기고 아래가 잘린다는 피드백: 파일 이름만, 전체 경로는 마우스를 올리면
-                    var v = AddField("실행 파일", Path.GetFileName(path));
-                    detailTip.SetToolTip(v, path);
+                    AddField("실행 파일", Path.GetFileName(path)).AccessibleDescription = path;   // 도움말로도 보인다 (PutRows)
                     if (File.Exists(path))
                     {
                         var link = new LinkLabel { Text = "파일 위치 열기", AutoSize = true, Margin = new Padding(0, 2, 0, 8), LinkColor = theme.Accent, ActiveLinkColor = theme.Accent, VisitedLinkColor = theme.Accent };
-                        link.LinkClicked += (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { } };
+                        link.Tag = (Action)(() => { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { } });
+                        link.LinkClicked += OnDetailClick;
                         AddRow(new Label(), link);
                     }
                 }
@@ -233,21 +309,23 @@ namespace UsageTracker.Ui
             }
         }
 
-        void AddRow(Control left, Control right)
+        void AddRow(Control left, Control right) { newRows.Add(new[] { left, right }); }
+
+        /// <summary>글자 하나. 앱 이름의 &를 단축키 표시로 읽어 지우지 않게 한다.</summary>
+        static Label NewLabel(string text, Color color, Padding margin, int maxWidth = 0)
         {
-            detail.RowCount++;
-            detail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            detail.Controls.Add(left, 0, detail.RowCount - 1);
-            if (right != null) detail.Controls.Add(right, 1, detail.RowCount - 1);
-            else detail.SetColumnSpan(left, 2);
+            return new Label { Text = text, AutoSize = true, UseMnemonic = false, ForeColor = color, Margin = margin, MaximumSize = new Size(maxWidth, 0) };
         }
 
         void AddTitle(Image icon, string text)
         {
             var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 12) };
             int icoSz = ScalePx(24);
-            if (icon != null) panel.Controls.Add(new PictureBox { Image = icon, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(icoSz, icoSz), Margin = new Padding(0, 4, 8, 0) });
-            panel.Controls.Add(new Label { Text = text, Font = titleFont, AutoSize = true, ForeColor = theme.Text, MaximumSize = new Size(ScalePx(260), 0) });
+            // 아이콘이 없어도 자리는 만들어 둔다: 요약과 앱 상세의 제목 줄이 같은 모양이어야 다시 쓴다
+            panel.Controls.Add(new PictureBox { Image = icon, Visible = icon != null, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(icoSz, icoSz), Margin = new Padding(0, 4, 8, 0) });
+            var title = NewLabel(text, theme.Text, new Padding(3, 0, 3, 0), ScalePx(260));
+            title.Font = titleFont;
+            panel.Controls.Add(title);
             AddRow(panel, null);
         }
 
@@ -257,32 +335,30 @@ namespace UsageTracker.Ui
         void AddAppRow(string key, string value)
         {
             int ico = ScalePx(16);
-            var left = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 12, 2), Cursor = Cursors.Hand };
-            left.Controls.Add(new PictureBox { Image = icons.Get(key, PathOf(key)), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(ico, ico), Margin = new Padding(0, 1, 6, 0), Cursor = Cursors.Hand });
-            left.Controls.Add(new Label { Text = NameOf(key), AutoSize = true, ForeColor = theme.Text, Margin = new Padding(0, 1, 0, 0), MaximumSize = new Size(ScalePx(150), 0), Cursor = Cursors.Hand });
+            var left = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 12, 2) };
+            left.Controls.Add(new PictureBox { Image = icons.Get(key, PathOf(key)), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(ico, ico), Margin = new Padding(0, 1, 6, 0) });
+            left.Controls.Add(NewLabel(NameOf(key), theme.Text, new Padding(0, 1, 0, 0), ScalePx(150)));
             // 값도 같은 줄에 넣고 두 칸을 걸쳐 놓는다 (긴 앱 이름이 왼쪽 칸을 넓혀 다른 줄의 값이 접히지 않게)
-            left.Controls.Add(new Label { Text = value, AutoSize = true, ForeColor = theme.Subtle, Margin = new Padding(8, 1, 0, 0), Cursor = Cursors.Hand });
-            foreach (Control c in left.Controls) c.Click += (s, e) => SelectKey(key);
-            left.Click += (s, e) => SelectKey(key);
+            left.Controls.Add(NewLabel(value, theme.Subtle, new Padding(8, 1, 0, 0)));
+            Action pick = () => SelectKey(key);
+            foreach (var c in new Control[] { left, left.Controls[0], left.Controls[1], left.Controls[2] }) { c.Cursor = Cursors.Hand; c.Tag = pick; c.Click += OnDetailClick; }
             AddRow(left, null);
         }
 
         Label AddField(string name, string value)
         {
-            var l = new Label { Text = name, AutoSize = true, ForeColor = theme.Subtle, Margin = new Padding(0, 3, 12, 3) };
-            var v = new Label { Text = value, AutoSize = true, ForeColor = theme.Text, Margin = new Padding(0, 3, 0, 3), MaximumSize = new Size(ScalePx(200), 0) };
-            AddRow(l, v);
+            var v = NewLabel(value, theme.Text, new Padding(0, 3, 0, 3), ScalePx(200));
+            AddRow(NewLabel(name, theme.Subtle, new Padding(0, 3, 12, 3)), v);
             return v;
         }
 
         void AddHeader(string text)
         {
-            AddRow(new Label { Text = text, AutoSize = true, Font = boldFont, ForeColor = theme.Text, Margin = new Padding(0, 12, 0, 4) }, null);
+            var header = NewLabel(text, theme.Text, new Padding(0, 12, 0, 4));
+            header.Font = boldFont;
+            AddRow(header, null);
         }
 
-        void AddNote(string text)
-        {
-            AddRow(new Label { Text = text, AutoSize = true, ForeColor = theme.Subtle, Margin = new Padding(0, 12, 0, 0), MaximumSize = new Size(ScalePx(280), 0) }, null);
-        }
+        void AddNote(string text) { AddRow(NewLabel(text, theme.Subtle, new Padding(0, 12, 0, 0), ScalePx(280)), null); }
     }
 }

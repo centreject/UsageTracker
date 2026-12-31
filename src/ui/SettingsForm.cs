@@ -180,7 +180,7 @@ namespace UsageTracker.Ui
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0) };
             var save = new Button { Text = "저장", AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 80), UiScale.Px(this, 30)) };
             var close = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 80), UiScale.Px(this, 30)) };
-            save.Click += (s, e) => { Save(); Close(); };
+            save.Click += (s, e) => { if (Save()) Close(); };
             // 트레이 "설정..."은 이 창을 단독 창(Application.Run)으로 띄운다. 그때는 DialogResult만으로 닫히지 않으므로 직접 닫는다 (Esc도 이 버튼)
             close.Click += (s, e) => Close();
             buttons.Controls.Add(close);
@@ -200,7 +200,13 @@ namespace UsageTracker.Ui
             return new Label { Text = text, AutoSize = true, Tag = "subtle", MaximumSize = new Size(UiScale.Px(this, 420), 0), Margin = new Padding(0, 2, 0, 2) };
         }
 
-        void Save()
+        bool TrySave()
+        {
+            return SafeSave.Run(settings.Save, m => MessageBox.Show(this, m, "설정", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+        }
+
+        /// <summary>저장하고 적용한다. 저장하지 못했으면 false (창을 닫지 않는다).</summary>
+        bool Save()
         {
             settings.IdleMinutes = (int)idle.Value;
             if (!devMode) settings.AutoStart = autoStart.Checked;
@@ -214,13 +220,14 @@ namespace UsageTracker.Ui
                 settings.Exclude = latest.FindAll(id => keep.Contains(id) || !excluded.Contains(id));
             }
             else settings.Exclude = new Settings(dataDir).Exclude;
+            if (!TrySave()) return false;
             if (excludeChanged) DataChanged = true;
-            settings.Save();
             // 사용자가 이 창에서 직접 켰으면 Windows 쪽 "사용 안 함"도 다시 켠다
             if (!devMode && autoStart.Checked && !autoStartInitially)
                 AutoStart.Apply(true, Application.ExecutablePath, true);
             if (!Recorder.Send(Tray.CmdReloadSettings) && !devMode)
                 AutoStart.Apply(settings.AutoStart, Application.ExecutablePath);   // 기록 모드가 꺼져 있으면 직접
+            return true;
         }
 
         void ResetAll()
@@ -258,7 +265,7 @@ namespace UsageTracker.Ui
             if (!devMode)
             {
                 settings.AutoStart = false;
-                settings.Save();
+                TrySave();
                 AutoStart.Apply(false, Application.ExecutablePath);
                 StartMenu.Remove();
             }

@@ -115,28 +115,18 @@ namespace UsageTracker.Ui
             bool readFailed = false;
             try { segs = UsageReader.Read(dataDir, from, to, now, recorderAlive); }
             catch (Exception ex) { segs = new List<RawSeg>(); readFailed = true; status.Text = "기록을 읽지 못했습니다: " + ex.Message; }
-            // 한 번의 순회로 원시 앱 활성 시간과 숨긴 항목 목록·활성을 모으고, Summarize는 1회만 호출한다.
-            rawActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            hiddenActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            var hiddenSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var s in segs)
-            {
-                if (s.Kind != 'A' && s.Kind != 'R') continue;
-                string k = catalog.KeyOf(s.AppId);
-                bool isHidden = catalog.IsHidden(k);
-                if (isHidden) hiddenSet.Add(k);
-                if (s.Kind == 'A')
-                {
-                    double v; rawActive.TryGetValue(s.AppId, out v); rawActive[s.AppId] = v + s.Seconds;
-                    if (isHidden) { hiddenActive.TryGetValue(k, out v); hiddenActive[k] = v + s.Seconds; }
-                }
-            }
-            hiddenInPeriod = hiddenSet.ToList();
             bool isDay = period == Period.Day;
             // 숨긴 항목은 "숨긴 앱" 한 줄로 모은다 ("숨긴 항목 보기"를 켜면 하나씩 흐리게).
             // 전체 합계·비율·그래프에는 숨긴 항목도 포함한다.
-            Func<string, string> sumKey = (showHidden || hiddenInPeriod.Count == 0) ? (Func<string, string>)catalog.KeyOf : ViewKey;
-            sum = UsageReader.Summarize(segs, sumKey, from, to, isDay);
+            sum = UsageReader.Summarize(segs, ViewKey, from, to, isDay);
+            hiddenActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in sum.AppActive)
+            {
+                string k = catalog.KeyOf(kv.Key);
+                if (!catalog.IsHidden(k)) continue;
+                double v; hiddenActive.TryGetValue(k, out v); hiddenActive[k] = v + kv.Value;
+            }
+            hiddenInPeriod = hiddenActive.Keys.ToList();
 
             var keys = new HashSet<string>(sum.Active.Keys, StringComparer.OrdinalIgnoreCase);
             keys.UnionWith(sum.Running.Keys);
@@ -257,6 +247,24 @@ namespace UsageTracker.Ui
             if (col == sortCol) sortAsc = !sortAsc;
             else { sortCol = col; sortAsc = col == 0; }   // 이름은 가나다순, 시간은 큰 것부터
             Populate(SelectedKeys());
+        }
+
+        /// <summary>검색·즐겨찾기만: 목록만 거른다. 고른 앱이 바뀌었을 때만(목록에서 빠짐) 상세·그래프도 고친다.</summary>
+        void FilterList()
+        {
+            string before = SelectedKey();
+            Populate(SelectedKeys());
+            if (SelectedKey() != before) OnSelection();
+        }
+
+        bool selectionPending;
+
+        /// <summary>다른 줄을 고르면 앞 줄이 풀릴 때와 새 줄이 골라질 때 두 번 알려 온다. 모아서 마지막 상태로 한 번만 고친다.</summary>
+        void OnSelectionLater()
+        {
+            if (selectionPending) return;
+            selectionPending = true;
+            BeginInvoke((Action)(() => { selectionPending = false; if (!IsDisposed) OnSelection(); }));
         }
 
         string SelectedKey()

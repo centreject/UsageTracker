@@ -29,7 +29,7 @@ namespace UsageTracker.Ui
             box.Margin = new Padding(0, 0, 0, 6);
             root.Controls.Add(box);
             if (originalName != null)
-                root.Controls.Add(new Label { Text = "원래 이름: " + originalName, AutoSize = true, Tag = "subtle", Margin = new Padding(0, 0, 0, 10) });
+                root.Controls.Add(new Label { Text = "원래 이름: " + originalName, UseMnemonic = false, AutoSize = true, Tag = "subtle", Margin = new Padding(0, 0, 0, 10) });
 
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = Padding.Empty };
             var ok = new Button { Text = "확인", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = new Size(UiScale.Px(this, 80), UiScale.Px(this, 30)) };

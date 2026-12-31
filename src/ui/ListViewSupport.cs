@@ -20,6 +20,24 @@ namespace UsageTracker.Ui
         /// <summary>이 자리를 누르면 선택을 풀지 않는다 (예: 즐겨찾기 별).</summary>
         public Func<ListViewItem, int, bool> KeepSelectionAt;
 
+        /// <summary>줄 하나를 통째로 그린다 (줄 번호). DrawSubItem은 칸마다 Graphics를 새로 만들고 Windows와 여러 번 오가서, 그 비용이 그리기의 절반을 넘었다.</summary>
+        public Action<Graphics, int> DrawRow;
+
+        [StructLayout(LayoutKind.Sequential)] struct NMHDR { public IntPtr From, Id; public int Code; }
+        [StructLayout(LayoutKind.Sequential)] struct NMCUSTOMDRAW { public NMHDR Hdr; public int Stage; public IntPtr Dc; public Native.RECT Rc; public IntPtr Item; }
+
+        /// <summary>목록이 보낸 그리기 알림(NM_CUSTOMDRAW)이면 직접 처리하고 true. 머리글의 알림은 여기로 오지 않는다 (DrawColumnHeader).</summary>
+        bool CustomDraw(ref Message m)
+        {
+            if (Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size) != -12 /*NM_CUSTOMDRAW*/) return false;
+            var d = (NMCUSTOMDRAW)Marshal.PtrToStructure(m.LParam, typeof(NMCUSTOMDRAW));
+            if (d.Stage == 0x1 /*CDDS_PREPAINT*/) { m.Result = (IntPtr)0x20 /*CDRF_NOTIFYITEMDRAW*/; return true; }
+            if (d.Stage != 0x10001 /*CDDS_ITEMPREPAINT*/) return false;
+            using (var g = Graphics.FromHdc(d.Dc)) DrawRow(g, (int)d.Item);
+            m.Result = (IntPtr)0x4 /*CDRF_SKIPDEFAULT*/;
+            return true;
+        }
+
         public AppListView()
         {
             // 1분마다 새로 고칠 때 지웠다 다시 그리는 깜빡임을 없앤다 (LVS_EX_DOUBLEBUFFER)
@@ -28,6 +46,7 @@ namespace UsageTracker.Ui
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x204E /*WM_REFLECT + WM_NOTIFY*/ && DrawRow != null && CustomDraw(ref m)) return;
             // 가로 스크롤바는 쓰지 않는다: 이름 열을 늘 목록 폭에 맞추는데도, 세로 스크롤바가 생긴 뒤 목록이
             // 가로 스크롤바를 다시 계산하지 않아 쓸모없는 (다크 테마에서도 밝은) 가로 막대가 남았다
             if (m.Msg == WM_NCCALCSIZE && IsHandleCreated)

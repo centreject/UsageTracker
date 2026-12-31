@@ -42,7 +42,7 @@ namespace UsageTracker
                 var sb = new StringBuilder();
                 if (!File.Exists(path)) sb.Append("time\tevent\tversion\tpid\twsMB\tcommitMB\tcpuSec\twriteOps\treadOps\thandles\r\n");
                 var ci = CultureInfo.InvariantCulture;
-                sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", ci)).Append('\t').Append(ev).Append('\t').Append(version)
+                sb.Append(SessionFormat.FormatTime(DateTime.Now)).Append('\t').Append(ev).Append('\t').Append(version)
                   .Append('\t').Append(Native.GetCurrentProcessId())
                   .Append('\t').Append((mem.WorkingSetSize.ToUInt64() / 1048576.0).ToString("0.000", ci))
                   .Append('\t').Append((mem.PrivateUsage.ToUInt64() / 1048576.0).ToString("0.00", ci))

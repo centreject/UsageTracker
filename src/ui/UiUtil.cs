@@ -51,6 +51,24 @@ namespace UsageTracker.Ui
         }
     }
 
+    /// <summary>
+    /// 사용자가 시킨 저장(이름·숨김·설정). 다른 프로그램이 파일을 잡고 있거나 디스크가 가득 차면 실패할 수 있는데,
+    /// 전에는 오류 로그에만 남아 바꾼 것이 왜 되돌아왔는지 알 수 없었다. 저장했으면 true, 아니면 이유를 알리고 false.
+    /// </summary>
+    static class SafeSave
+    {
+        public static bool Run(Action save, Action<string> tell)
+        {
+            try { save(); return true; }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("save", ex);
+                tell("저장하지 못했습니다. 잠시 뒤 다시 해 주십시오.\n" + ex.Message);
+                return false;
+            }
+        }
+    }
+
     /// <summary>DPI 배율 픽셀 변환 공용 도우미.</summary>
     static class UiScale
     {

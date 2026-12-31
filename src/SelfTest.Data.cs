@@ -188,10 +188,10 @@ namespace UsageTracker
             var fm = UsageReader.FirstMonth(dir);
             True("가장 오래된 기록 달", fm == new DateTime(2026, 2, 1));
             var to = new DateTime(2026, 3, 21);
-            Near("전체 활성 (여러 달)", 3600 + 1800 + 30 + 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', fm.Value, to, now, false));
-            Near("묶음 전체 활성", 3600 + 1800 + 30 + 3600 + 300 + 1800, UsageReader.AppSeconds(dir, new[] { "a.exe", "b.exe" }, 'A', fm.Value, to, now, false));
-            Near("CLI 묶음 실행은 겹친 시간 한 번만", 5400, UsageReader.AppSeconds(dir, new[] { "cli:x.exe", "cli:y.exe" }, 'R', fm.Value, to, now, false));
-            Near("최근 기간만", 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', new DateTime(2026, 3, 3), new DateTime(2026, 3, 5), now, false));
+            Near("전체 활성 (여러 달)", 3600 + 1800 + 30 + 3600 + 300, AppSeconds(dir, new[] { "a.exe" }, 'A', fm.Value, to, now, false));
+            Near("묶음 전체 활성", 3600 + 1800 + 30 + 3600 + 300 + 1800, AppSeconds(dir, new[] { "a.exe", "b.exe" }, 'A', fm.Value, to, now, false));
+            Near("CLI 묶음 실행은 겹친 시간 한 번만", 5400, AppSeconds(dir, new[] { "cli:x.exe", "cli:y.exe" }, 'R', fm.Value, to, now, false));
+            Near("최근 기간만", 3600 + 300, AppSeconds(dir, new[] { "a.exe" }, 'A', new DateTime(2026, 3, 3), new DateTime(2026, 3, 5), now, false));
             var onlyB = UsageReader.Read(dir, fm.Value, to, now, false, id => id == "b.exe");
             True("앱 필터로 읽기", onlyB.Count == 1 && onlyB[0].AppId == "b.exe");
             True("기록 없는 폴더", UsageReader.FirstMonth(NewDir()) == null);
@@ -863,6 +863,65 @@ namespace UsageTracker
             foreach (var id in cat.Info.Keys) same &= a.ColorOf(id, "::hidden", cat, theme, slow) == b.ColorOf(id, "::hidden", cat, theme, hue);
             True("아이콘 색을 여러 개 동시에 구한다 (동시에 " + most + "개)", most > 1 || Environment.ProcessorCount == 1);
             True("끝나는 순서와 상관없이 앱 색이 같다", same && cat.Info.Count == 40);
+        }
+
+        /// <summary>기록 줄을 칸으로 나누지 않고 바로 읽는 길이 원래 방식(Split + TryParseExact)과 똑같이 판정하는지. 절반은 한 글자를 망가뜨린다.</summary>
+        static void T76_FastLineReading()
+        {
+            var rnd = new Random(76);
+            Func<string, DateTime?> slow = x =>
+            {
+                DateTime t;
+                return DateTime.TryParseExact(x, SessionFormat.TimeFormat, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) ? t : (DateTime?)null;
+            };
+            Func<string> time = () => SessionFormat.FormatTime(new DateTime(2024, 1, 1).AddSeconds(rnd.Next(200000000)));
+            const string junk = "0123456789 -:\tARPUOF가";
+            int lines = 0, times = 0, read = 0;
+            for (int i = 0; i < 20000; i++)
+            {
+                string line = "AARRPUOF"[rnd.Next(8)] + "\t" + time() + "\t" + time() + "\tapp" + rnd.Next(50) + ".exe";
+                if (i % 2 == 1)
+                {
+                    int at = rnd.Next(line.Length), how = rnd.Next(4);
+                    line = how == 0 ? line.Remove(at, 1) : how == 1 ? line.Insert(at, junk[rnd.Next(junk.Length)].ToString())
+                        : how == 2 ? line.Substring(0, at) : line.Substring(0, at) + junk[rnd.Next(junk.Length)] + line.Substring(at + 1);
+                }
+                var p = line.Split('\t');
+                foreach (var part in p)
+                {
+                    DateTime t; var want = slow(part);
+                    if (SessionFormat.TryParseTime(part, out t) != want.HasValue || (want.HasValue && t != want.Value)) times++;
+                }
+                bool closed = p.Length == 4 && p[0].Length == 1 && "ARPU".IndexOf(p[0][0]) >= 0 && slow(p[1]).HasValue && slow(p[2]).HasValue;
+                char kind; DateTime start, end; string app;
+                bool got = SessionFormat.TryReadClosed(line, out kind, out start, out end, out app);
+                if (got) read++;
+                if (got != closed || (got && (kind != p[0][0] || start != slow(p[1]) || end != slow(p[2]) || app != p[3]))) lines++;
+            }
+            True("시각 판정이 같다 (다른 것 " + times + "개)", times == 0);
+            True("줄 판정과 값이 같다 (다른 것 " + lines + "개, 읽은 줄 " + read + "개)", lines == 0 && read > 5000);
+        }
+
+        /// <summary>앱 이름의 &amp;가 단축키 표시로 읽혀 사라지지 않는지, 저장에 실패하면 알리는지.</summary>
+        static void T77_AmpersandAndSaveFailure()
+        {
+            True("트레이 메뉴 글자의 & 두 번", Tray.MenuText("기록 중: A & B") == "기록 중: A && B");
+            using (var d = new Ui.NameDialog(Ui.Theme.Light(), "이름 바꾸기", "표시할 이름", "x", "A & B"))
+            {
+                System.Windows.Forms.Label found = null;
+                Action<System.Windows.Forms.Control> look = null;
+                look = c => { var l = c as System.Windows.Forms.Label; if (l != null && l.Text.Contains("A & B")) found = l; foreach (System.Windows.Forms.Control k in c.Controls) look(k); };
+                look(d);
+                True("이름 창의 원래 이름에 &가 보인다", found != null && !found.UseMnemonic);
+            }
+
+            string told = null;
+            True("저장에 성공하면 알리지 않는다", Ui.SafeSave.Run(() => { }, m => told = m) && told == null);
+            string dir = NewDir();
+            File.WriteAllText(Path.Combine(dir, "settings.ini"), "idleMinutes=5\r\n");
+            var settings = new Settings(dir);
+            using (new FileStream(Path.Combine(dir, "settings.ini"), FileMode.Open, FileAccess.Read, FileShare.None))   // 다른 프로그램이 잡고 있다
+                True("저장에 실패하면 false와 이유", !Ui.SafeSave.Run(settings.Save, m => told = m) && told != null && told.Contains("settings.ini"));
         }
 
         sealed class TestHourlyChart : Ui.HourlyChart

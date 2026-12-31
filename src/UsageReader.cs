@@ -5,8 +5,8 @@ using System.Text;
 
 namespace UsageTracker
 {
-    /// <summary>파일에서 읽은 구간 하나.</summary>
-    sealed class RawSeg
+    /// <summary>파일에서 읽은 구간 하나. 해석 캐시와 함께 쓰므로 값을 고치지 않는다.</summary>
+    class RawSeg
     {
         public char Kind;
         public string AppId;
@@ -18,6 +18,7 @@ namespace UsageTracker
     sealed class UsageSummary
     {
         public DateTime From, To;
+        public readonly Dictionary<string, double> AppActive = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);   // 묶기 전 앱 ID별 활성 (실행만 한 앱은 0)
         public readonly Dictionary<string, double> Active = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, double> Running = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, double[]> HourlyActive = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
@@ -33,11 +34,6 @@ namespace UsageTracker
     /// <summary>sessions-YYYY-MM.tsv를 읽어 기간별로 집계한다. 화면 모드에서만 쓴다.</summary>
     static class UsageReader
     {
-        /// <summary>
-        /// [from, to) 구간과 겹치는 구간을 읽어 잘라 돌려준다.
-        /// 아직 닫히지 않은 구간(O)은 기록 모드가 실행 중이면 지금까지, 아니면 마지막 저장 시점까지로 본다.
-        /// keep을 주면 그 앱 ID의 구간만, kindFilter를 주면 그 종류(A·R 등)만 돌려준다.
-        /// </summary>
         sealed class OpenSeg
         {
             public char Kind;
@@ -45,6 +41,11 @@ namespace UsageTracker
             public DateTime Start, FileMonth, FileFlush;
         }
 
+        /// <summary>
+        /// [from, to) 구간과 겹치는 구간을 읽어 잘라 돌려준다.
+        /// 아직 닫히지 않은 구간(O)은 기록 모드가 실행 중이면 지금까지, 아니면 마지막 저장 시점까지로 본다.
+        /// keep을 주면 그 앱 ID의 구간만, kindFilter를 주면 그 종류(A·R 등)만 돌려준다.
+        /// </summary>
         public static List<RawSeg> Read(string dir, DateTime from, DateTime to, DateTime now, bool recorderAlive, Func<string, bool> keep = null, char kindFilter = '\0')
         {
             var result = new List<RawSeg>();
@@ -66,17 +67,19 @@ namespace UsageTracker
                 if (month == nowMonth) sawNowMonth = true;
                 foreach (var r in pf.Records)
                 {
+                    if (r.Paired) continue;
                     if (kindFilter != '\0' && r.Kind != kindFilter) continue;
-                    if (keep != null && !keep(r.App)) continue;
+                    if (keep != null && !keep(r.AppId)) continue;
                     if (r.Open)
                     {
-                        open[OpenKey(r.Kind, r.Start, r.App)] = new OpenSeg { Kind = r.Kind, AppId = r.App, Start = r.Start, FileMonth = month, FileFlush = r.End };
+                        open[OpenKey(r.Kind, r.Start, r.AppId)] = new OpenSeg { Kind = r.Kind, AppId = r.AppId, Start = r.Start, FileMonth = month, FileFlush = r.End };
                         openStarts.Add(r.Start.Ticks);
                         continue;
                     }
-                    // 열린 구간의 짝(같은 종류·시작·앱의 끝난 구간)이면 열린 목록에서 뺀다
-                    if (openStarts.Count > 0 && openStarts.Contains(r.Start.Ticks)) open.Remove(OpenKey(r.Kind, r.Start, r.App));
-                    Add(result, r.Kind, r.App, r.Start, r.End, from, to);
+                    // 열린 구간의 짝(같은 종류·시작·앱의 끝난 구간)이면 열린 목록에서 뺀다 (같은 파일 안의 짝은 해석할 때 이미 뺐다)
+                    if (openStarts.Count > 0 && openStarts.Contains(r.Start.Ticks)) open.Remove(OpenKey(r.Kind, r.Start, r.AppId));
+                    if (r.Start >= from && r.End <= to) { if (r.End > r.Start) result.Add(r); }   // 자를 필요가 없으면 그대로 쓴다
+                    else Add(result, r.Kind, r.AppId, r.Start, r.End, from, to);
                 }
             }
 
@@ -112,12 +115,11 @@ namespace UsageTracker
 
         // ---------- 월 파일 해석 캐시 (화면 모드 프로세스 안에서만 산다) ----------
 
-        sealed class Rec
+        /// <summary>파일의 한 줄. 열린 구간('O' 줄)이면 End는 그 뒤에 나온 마지막 저장 시각.</summary>
+        sealed class Rec : RawSeg
         {
-            public char Kind;        // A·R·P·U (열린 구간이면 그 종류)
             public bool Open;        // 'O' 줄
-            public DateTime Start, End;
-            public string App;
+            public bool Paired;      // 같은 파일에서 짝(끝난 구간)이 나온 'O' 줄: 볼 필요가 없다
         }
 
         sealed class ParsedFile
@@ -144,34 +146,43 @@ namespace UsageTracker
 
             pf = new ParsedFile { Length = fi.Length, WriteTime = fi.LastWriteTimeUtc };
             // 파일 순서대로 각 열린 구간(O) 뒤에 나온 마지막 F를 r.End에 기록 (DST 회귀·시계 되돌림 전의 큰 F와 섞이지 않게)
-            var openInFile = new Dictionary<string, Rec>(StringComparer.Ordinal);
+            var openInFile = new List<Rec>();   // 동시에 열린 구간은 많아야 수십 개라 차례로 찾는다
             foreach (var line in AtomicFile.ReadLinesShared(path))
             {
-                var p = line.Split('\t');
-                DateTime s, e;
-                if (SessionFormat.IsClosed(p) && SessionFormat.TryParseTime(p[1], out s) && SessionFormat.TryParseTime(p[2], out e))
+                char kind; DateTime s, e; string app;
+                if (SessionFormat.TryReadClosed(line, out kind, out s, out e, out app))   // 거의 모든 줄
                 {
-                    var app = Intern(p[3]);
-                    pf.Records.Add(new Rec { Kind = p[0][0], Start = s, End = e, App = app });
-                    if (openInFile.Count > 0) openInFile.Remove(OpenKey(p[0][0], s, app));
+                    app = Intern(app);
+                    pf.Records.Add(new Rec { Kind = kind, Start = s, End = e, AppId = app });
+                    int i = IndexOf(openInFile, kind, s, app);
+                    if (i >= 0) { openInFile[i].Paired = true; openInFile.RemoveAt(i); }
+                    continue;
                 }
-                else if (SessionFormat.IsOpen(p) && SessionFormat.TryParseTime(p[2], out s))
+                var p = line.Split('\t');
+                if (SessionFormat.IsOpen(p) && SessionFormat.TryParseTime(p[2], out s))
                 {
-                    var app = Intern(p[3]);
-                    var rec = new Rec { Kind = p[1][0], Open = true, Start = s, End = DateTime.MinValue, App = app };
+                    var rec = new Rec { Kind = p[1][0], Open = true, Start = s, End = DateTime.MinValue, AppId = Intern(p[3]) };
                     pf.Records.Add(rec);
-                    openInFile[OpenKey(rec.Kind, s, app)] = rec;
+                    int i = IndexOf(openInFile, rec.Kind, s, rec.AppId);
+                    if (i >= 0) openInFile[i] = rec; else openInFile.Add(rec);
                 }
                 else if (SessionFormat.IsFlush(p) && SessionFormat.TryParseTime(p[1], out s))
                 {
                     if (s > pf.LastFlush) pf.LastFlush = s;
-                    foreach (var o in openInFile.Values)
+                    foreach (var o in openInFile)
                         if (s >= o.Start) o.End = s;
                 }
                 // 그 밖의 줄(버전, 쓰다 만 줄)은 무시
             }
             cache[path] = pf;
             return pf;
+        }
+
+        static int IndexOf(List<Rec> open, char kind, DateTime start, string app)
+        {
+            for (int i = 0; i < open.Count; i++)
+                if (open[i].Start == start && open[i].Kind == kind && (object)open[i].AppId == (object)app) return i;   // 앱 ID는 Intern으로 같은 문자열을 함께 쓴다
+            return -1;
         }
 
         static string Intern(string s)
@@ -190,60 +201,83 @@ namespace UsageTracker
         public static UsageSummary Summarize(List<RawSeg> segs, Func<string, string> keyOf, DateTime from, DateTime to, bool collectTimeline = true)
         {
             var sum = new UsageSummary { From = from, To = to };
-            var runningByKey = new Dictionary<string, List<RawSeg>>(StringComparer.OrdinalIgnoreCase);
+            // 1년이면 구간은 수십만 개, 앱은 수백 개다: 구간마다 앱의 칸만 한 번 찾고, 키(묶음·숨김)는 앱마다 한 번만 구한다
+            var apps = new Dictionary<string, AppSum>(StringComparer.Ordinal);
+            var keys = new Dictionary<string, KeySum>(StringComparer.OrdinalIgnoreCase);
+            var all = new KeySum();
             var pcOn = new List<RawSeg>();
             var pcUsed = new List<RawSeg>();
 
             foreach (var s in segs)
             {
-                switch (s.Kind)
+                if (s.Kind == 'P') { pcOn.Add(s); continue; }
+                if (s.Kind == 'U') { pcUsed.Add(s); continue; }
+                if (s.Kind != 'A' && s.Kind != 'R') continue;
+                AppSum app;
+                if (!apps.TryGetValue(s.AppId, out app))
                 {
-                    case 'A':
-                    {
-                        string key = keyOf(s.AppId);
-                        double v; sum.Active.TryGetValue(key, out v); sum.Active[key] = v + s.Seconds;
-                        if (s.Start < sum.FirstActive) sum.FirstActive = s.Start;
-                        if (s.End > sum.LastActive) sum.LastActive = s.End;
-                        double[] h;
-                        if (!sum.HourlyActive.TryGetValue(key, out h)) { h = new double[24]; sum.HourlyActive[key] = h; }
-                        AddHourly(h, sum.HourlyAll, s.Start, s.End);
-                        Dictionary<DateTime, double> dd;
-                        if (!sum.DailyActive.TryGetValue(key, out dd)) { dd = new Dictionary<DateTime, double>(); sum.DailyActive[key] = dd; }
-                        double dv; dd.TryGetValue(s.Start.Date, out dv); dd[s.Start.Date] = dv + s.Seconds;   // 구간은 자정에서 이미 나뉘어 있다
-                        sum.DailyAll.TryGetValue(s.Start.Date, out dv); sum.DailyAll[s.Start.Date] = dv + s.Seconds;
-                        if (collectTimeline) sum.ActiveSegments.Add(new RawSeg { Kind = 'A', AppId = key, Start = s.Start, End = s.End });
-                        break;
-                    }
-                    case 'R':
-                    {
-                        string key = keyOf(s.AppId);
-                        List<RawSeg> l;
-                        if (!runningByKey.TryGetValue(key, out l)) { l = new List<RawSeg>(); runningByKey[key] = l; }
-                        l.Add(s);
-                        break;
-                    }
-                    case 'P': pcOn.Add(s); break;
-                    case 'U': pcUsed.Add(s); break;
+                    string name = keyOf(s.AppId);
+                    KeySum found;
+                    if (!keys.TryGetValue(name, out found)) keys[name] = found = new KeySum { Name = name };
+                    apps[s.AppId] = app = new AppSum { Key = found };
                 }
+                var key = app.Key;
+                if (s.Kind == 'R') { key.Running.Add(s); continue; }
+
+                double sec = s.Seconds;
+                app.Active += sec;
+                key.Add(s, sec);
+                all.Add(s, sec);
+                if (s.Start < sum.FirstActive) sum.FirstActive = s.Start;
+                if (s.End > sum.LastActive) sum.LastActive = s.End;
+                if (collectTimeline) sum.ActiveSegments.Add(new RawSeg { Kind = 'A', AppId = key.Name, Start = s.Start, End = s.End });
             }
-            foreach (var kv in runningByKey) sum.Running[kv.Key] = UnionSeconds(kv.Value);
+
+            foreach (var kv in apps) { double v; sum.AppActive.TryGetValue(kv.Key, out v); sum.AppActive[kv.Key] = v + kv.Value.Active; }
+            foreach (var k in keys.Values)
+            {
+                if (k.Used) { sum.Active[k.Name] = k.Active; sum.HourlyActive[k.Name] = k.Hours; sum.DailyActive[k.Name] = k.Days; }
+                if (k.Running.Count > 0) sum.Running[k.Name] = UnionSeconds(k.Running);
+            }
+            Array.Copy(all.Hours, sum.HourlyAll, 24);
+            foreach (var kv in all.Days) sum.DailyAll[kv.Key] = kv.Value;
             sum.PcOn = UnionSeconds(pcOn);
             sum.PcUsed = UnionSeconds(pcUsed);
             if (collectTimeline) sum.ActiveSegments.Sort((a, b) => a.Start.CompareTo(b.Start));
             return sum;
         }
 
-        static void AddHourly(double[] app, double[] all, DateTime s, DateTime e)
+        sealed class AppSum { public KeySum Key; public double Active; }
+
+        /// <summary>한 키(앱 또는 묶음)를 모으는 칸.</summary>
+        sealed class KeySum
         {
-            DateTime t = s;
-            while (t < e)
+            public string Name;
+            public bool Used;        // 활성 구간이 있었는지
+            public double Active;
+            public readonly double[] Hours = new double[24];
+            public readonly Dictionary<DateTime, double> Days = new Dictionary<DateTime, double>();
+            public readonly List<RawSeg> Running = new List<RawSeg>();
+
+            public void Add(RawSeg s, double sec)
             {
-                DateTime next = new DateTime(t.Year, t.Month, t.Day, t.Hour, 0, 0).AddHours(1);
+                Used = true;
+                Active += sec;
+                AddHourly(Hours, s.Start, s.End);
+                DateTime day = s.Start.Date;   // 구간은 자정에서 이미 나뉘어 있다
+                double v; Days.TryGetValue(day, out v); Days[day] = v + sec;
+            }
+        }
+
+        static void AddHourly(double[] hours, DateTime s, DateTime e)
+        {
+            while (s < e)
+            {
+                long hour = s.Ticks / TimeSpan.TicksPerHour;
+                var next = new DateTime((hour + 1) * TimeSpan.TicksPerHour);
                 if (next > e) next = e;
-                double sec = (next - t).TotalSeconds;
-                app[t.Hour] += sec;
-                all[t.Hour] += sec;
-                t = next;
+                hours[hour % 24] += (next - s).TotalSeconds;
+                s = next;
             }
         }
 
@@ -267,8 +301,8 @@ namespace UsageTracker
                 var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var r in pf.Records)
                 {
-                    if (r.Kind != kind || !set.Contains(r.App)) continue;
-                    string k = r.App + "|" + r.Start.Ticks;
+                    if (r.Kind != kind || r.Paired || !set.Contains(r.AppId)) continue;
+                    string k = r.AppId + "|" + r.Start.Ticks;
                     if (r.Open) { open.Add(k); continue; }
                     if (r.End > best) best = r.End;
                     open.Remove(k);
@@ -313,16 +347,6 @@ namespace UsageTracker
                 return best;
             }
             return null;
-        }
-
-        /// <summary>
-        /// 앱(묶음이면 여러 ID)의 [from, to) 활성(kind='A') 또는 실행(kind='R') 시간(초). 겹치는 구간은 한 번만 센다.
-        /// </summary>
-        public static double AppSeconds(string dir, ICollection<string> ids, char kind, DateTime from, DateTime to, DateTime now, bool recorderAlive)
-        {
-            var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
-            var segs = Read(dir, from, to, now, recorderAlive, set.Contains, kind);
-            return UnionSeconds(segs);
         }
 
         /// <summary>
@@ -377,7 +401,9 @@ namespace UsageTracker
         public static double UnionSeconds(List<RawSeg> list)
         {
             if (list.Count == 0) return 0;
-            list.Sort((a, b) => a.Start.CompareTo(b.Start));
+            // 한 앱의 구간은 거의 늘 이미 시간순이다
+            for (int i = 1; i < list.Count; i++)
+                if (list[i].Start < list[i - 1].Start) { list.Sort((a, b) => a.Start.CompareTo(b.Start)); break; }
             double total = 0;
             DateTime cs = list[0].Start, ce = list[0].End;
             for (int i = 1; i < list.Count; i++)

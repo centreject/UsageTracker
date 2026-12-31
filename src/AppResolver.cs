@@ -249,14 +249,12 @@ namespace UsageTracker
                         }
                 }
                 if (!loggedCollisions.Add(a.Id + "|" + path)) return;
-                string row = SessionFormat.FormatTime(DateTime.Now) + "\t" + a.Id + "\t" + Clean(a.Path) + "\t" + Clean(a.Name)
-                    + "\t" + Clean(path) + "\t" + Clean(name) + "\r\n";
+                string row = SessionFormat.FormatTime(DateTime.Now) + "\t" + a.Id + "\t" + SessionFormat.Clean(a.Path) + "\t" + SessionFormat.Clean(a.Name)
+                    + "\t" + SessionFormat.Clean(path) + "\t" + SessionFormat.Clean(name) + "\r\n";
                 File.AppendAllText(collisionLog, row, AtomicFile.Utf8NoBom);
             }
             catch (Exception ex) { ErrorLog.Write("appid-collision", ex); }
         }
-
-        static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
 
         /// <summary>
         /// 앱 ID: exe 파일명 소문자. 실행 중에 이름만 바뀐 옛 실행 파일(자체 업데이트가 남기는 "X.exe.old",
