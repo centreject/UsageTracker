@@ -16,12 +16,14 @@ namespace UsageTracker
         }
 
         /// <summary>"5001-6000"처럼 시드를 넓혀 돌린다. Tracker나 SessionWriter를 고친 뒤에 (1,000개에 약 45초).</summary>
-        static void RandomRange(string range)
+        static void RandomRange(string range) { RandomUsages(Seeds(range)); }
+
+        static List<int> Seeds(string range)
         {
             var p = range.Split('-');
             var seeds = new List<int>();
             for (int s = int.Parse(p[0]); s <= int.Parse(p[p.Length - 1]); s++) seeds.Add(s);
-            RandomUsages(seeds);
+            return seeds;
         }
 
         static void RandomUsages(List<int> seeds)

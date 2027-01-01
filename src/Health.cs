@@ -18,6 +18,9 @@ namespace UsageTracker
         static string path;
         static string version;
 
+        /// <summary>프로세스 기록을 켰으면 버전 뒤에 "+p"를 붙여 적는다: health-report.ps1이 켰을 때와 껐을 때를 나눠 판정하게.</summary>
+        public static bool ProcMonitor;
+
         public static void Init(string dataDir)
         {
             path = Path.Combine(dataDir, "health.tsv");
@@ -42,7 +45,7 @@ namespace UsageTracker
                 var sb = new StringBuilder();
                 if (!File.Exists(path)) sb.Append("time\tevent\tversion\tpid\twsMB\tcommitMB\tcpuSec\twriteOps\treadOps\thandles\r\n");
                 var ci = CultureInfo.InvariantCulture;
-                sb.Append(SessionFormat.FormatTime(DateTime.Now)).Append('\t').Append(ev).Append('\t').Append(version)
+                sb.Append(SessionFormat.FormatTime(DateTime.Now)).Append('\t').Append(ev).Append('\t').Append(version).Append(ProcMonitor ? "+p" : "")
                   .Append('\t').Append(Native.GetCurrentProcessId())
                   .Append('\t').Append((mem.WorkingSetSize.ToUInt64() / 1048576.0).ToString("0.000", ci))
                   .Append('\t').Append((mem.PrivateUsage.ToUInt64() / 1048576.0).ToString("0.00", ci))

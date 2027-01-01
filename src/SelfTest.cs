@@ -39,6 +39,8 @@ namespace UsageTracker
             public string WatchedAbove;      // Watched보다 위에 있는, 소리를 내는 다른 창
             public string WatchedApp(IntPtr fg, HashSet<string> audio) { return Array.Find(new[] { WatchedAbove, Watched }, id => id != null && audio.Contains(id)); }
             public string NameOf(string id) { return id; }
+            public Dictionary<string, string> Paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            public string PathOf(string id) { string p; return Paths.TryGetValue(id, out p) ? p : null; }
             public List<AppInfo> NewApps { get { return none; } }
             public void ResetApps() { }
             public void ForgetAudio(IEnumerable<string> ids) { }
@@ -134,11 +136,22 @@ namespace UsageTracker
                 { "T75 앱 색을 처음 정할 때 아이콘을 동시에 꺼내도 색은 같음", T75_ColorsInParallel },
                 { "T76 기록 줄을 나누지 않고 읽어도 판정이 같음", T76_FastLineReading },
                 { "T77 앱 이름의 & 표시, 저장 실패 안내", T77_AmpersandAndSaveFailure },
+                { "T78 프로세스 1분 기록: 기준, 같은 경로 합치기, 창 유무", T78_ProcMinutes },
+                { "T79 프로세스 시작·끝: 부모, 짧은 프로세스, 번호 다시 쓰기, 핸들 수", T79_ProcRuns },
+                { "T80 프로세스 기록의 자정과 다시 시작", T80_ProcMidnightAndRestart },
+                { "T81 프로세스 기록의 일시정지·절전", T81_ProcPauseSleep },
+                { "T82 프로세스 1시간 요약과 빠진 시간 채우기", T82_ProcHours },
+                { "T83 PC 전체 CPU·GPU·GPU 영상", T83_ProcTotals },
+                { "T84 프로세스 기록의 기록 제외 앱은 경로로", T84_ProcExclude },
+                { "T85 프로세스 기록 삭제·전체 초기화", T85_ProcDelete },
+                { "T86 프로세스 기록 정리: 자리 비움 중 값, 보관 기간", T86_ProcClean },
+                { "T87 실제 프로세스·GPU 읽기", T87_ProcRealSource },
+                { "T88 무작위 프로세스: 실제로 일어난 일과 같음", T88_ProcRandom },
             };
             if (seedsArg != null)
             {
                 string range = seedsArg.Substring(8);
-                tests = new Dictionary<string, Action> { { "무작위 사용, 시드 " + range, () => RandomRange(range) } };
+                tests = new Dictionary<string, Action> { { "무작위 사용, 시드 " + range, () => RandomRange(range) }, { "무작위 프로세스, 시드 " + range, () => ProcRandomRange(range) } };
             }
             foreach (var kv in tests)
             {
