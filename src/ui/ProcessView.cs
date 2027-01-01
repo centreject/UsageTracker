@@ -65,6 +65,9 @@ namespace UsageTracker.Ui
         /// <summary>"기록 켜기"를 눌렀을 때.</summary>
         public event Action TurnOn;
 
+        /// <summary>목록에서 Ctrl+휠을 굴렸을 때 (칸 수).</summary>
+        public event Action<int> Zoom;
+
         /// <summary>창 맨 아래 줄에 보일 요약.</summary>
         public string Summary { get; private set; }
 
@@ -108,7 +111,7 @@ namespace UsageTracker.Ui
             Controls.Add(intro);
             ResumeLayout(true);
             FitDetail();
-            split.SplitterMoved += (s, e) => { if (!splitting && split.Focused | MouseButtons == MouseButtons.Left) splitMoved = true; };
+            split.SplitterMoving += (s, e) => splitMoved = true;      // 직접 끌 때만 온다
         }
 
         int S(int px) { return UiScale.Px(this, px); }
@@ -125,15 +128,12 @@ namespace UsageTracker.Ui
             FitDetail();
         }
 
-        bool splitMoved, splitting;
+        bool splitMoved;
 
         void FitDetail()
         {
             int detailWidth = Math.Max(S(230), Math.Min(S(340), split.Width * 31 / 100));
-            if (splitMoved || split.Width < detailWidth + S(120)) return;
-            splitting = true;
-            try { split.SplitterDistance = split.Width - detailWidth; }
-            finally { splitting = false; }
+            if (!splitMoved && split.Width >= detailWidth + S(120)) split.SplitterDistance = split.Width - detailWidth;
         }
 
         public Theme Theme { get { return theme; } set { theme = value; } }
@@ -255,12 +255,13 @@ namespace UsageTracker.Ui
             list.ColumnWidthChanged += (s, e) =>
             {
                 if (fitting || e.ColumnIndex == ColName) return;
-                if (list.Columns[e.ColumnIndex].Width > S(20)) columnWidth[e.ColumnIndex] = list.Columns[e.ColumnIndex].Width / Zoom;
+                if (list.Columns[e.ColumnIndex].Width > S(20)) columnWidth[e.ColumnIndex] = list.Columns[e.ColumnIndex].Width / FontZoom;
                 FitNameColumn();
             };
             list.Resize += (s, e) => FitNameColumn();
             list.ClientSizeChanged += (s, e) => { if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) FitNameColumn(); })); };      // 세로 스크롤바가 생기거나 없어질 때
             list.SelectedIndexChanged += (s, e) => { if (!filling) ShowSelectedLater(); };
+            ListPaint.ZoomOnWheel(list, steps => { if (Zoom != null) Zoom(steps); });
             new ListFiller(list, () => theme.Back);
             headerTips = new HeaderTips(list, new[]
             {
@@ -280,13 +281,13 @@ namespace UsageTracker.Ui
 
         bool fitting;
         double[] columnWidth;      // 이름을 뺀 열의 원래 너비 (목록 글자 크기 100%일 때)
-        double Zoom { get { return listFont == null ? 1 : listFont.Size / Font.Size; } }
+        double FontZoom { get { return listFont == null ? 1 : listFont.Size / Font.Size; } }
 
         /// <summary>이름 열을 남는 폭에 맞춘다 (가로 스크롤바는 쓰지 않는다). 이름이 너무 좁아지면 오른쪽 열부터 숨긴다: 숨긴 값은 상세 정보에 나온다.</summary>
         void FitNameColumn()
         {
             if (fitting || columnWidth == null || list.Columns.Count < columnWidth.Length || list.ClientSize.Width <= 0) return;
-            double z = Zoom;
+            double z = FontZoom;
             int room = list.ClientSize.Width - 4, shown = columnWidth.Length;
             Func<int, int> width = i => (int)Math.Round(columnWidth[i] * z);
             Func<int> name = () => { int w = room; for (int i = 0; i < shown; i++) w -= width(i); return w; };

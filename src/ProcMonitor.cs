@@ -67,7 +67,7 @@ namespace UsageTracker
         readonly Dictionary<string, int> ids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // 목록에 있는 프로그램의 번호
         int lastId, handles;
         HashSet<string> excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool started, paused;
+        bool wanted, started, paused;      // wanted인데 started가 아니면 목록 파일을 읽지 못한 것: 다음 확인 때 다시 시작한다
         DateTime day;                      // 시작 줄을 적어 둔 날
         long lastTs = long.MinValue;       // 마지막 1분 기록
         bool based; long basedTs;          // 프로그램별 CPU의 기준값이 있는지, 언제 잡았는지
@@ -86,6 +86,14 @@ namespace UsageTracker
 
         public void Start()
         {
+            wanted = true;
+            Ready();
+        }
+
+        bool Ready()
+        {
+            if (started || !wanted) return started;
+            ids.Clear();
             foreach (var g in ProcFiles.LoadList(dir))
             {
                 if (g.Id > lastId) lastId = g.Id;
@@ -95,13 +103,15 @@ namespace UsageTracker
             pc = source.Pc();
             pcTs = lastTs = env.Ts();
             if (!paused) Scan();
+            return true;
         }
 
         /// <summary>모으던 1시간 요약을 적고 핸들을 닫는다. 저장은 부른 쪽이 한다.</summary>
         public void Stop()
         {
+            wanted = false;
             if (!started) return;
-            if (!paused) Programs(env.Ts(), env.Now());      // 마지막 1분 기록 뒤로 쓴 것까지
+            FinishMinute();
             started = false;
             WriteHour();
             foreach (var p in procs.Values) Release(p);
@@ -109,10 +119,16 @@ namespace UsageTracker
             progs.Clear();
         }
 
+        /// <summary>마지막 1분 기록 뒤로 쓴 것까지 적는다 (끝낼 때, 일시정지할 때). 그사이 알림 없이 잤으면 적지 않는다.</summary>
+        void FinishMinute() { if (!paused && !Slept(env.Ts())) Programs(env.Ts(), env.Now()); }
+
+        bool Slept(long ts) { return ts - lastTs > Clock.MsToTs(TickIntervalMs * 3L); }
+
         /// <summary>일시정지 중에는 프로그램을 하나도 적지 않는다 (PC 전체 줄만 일시정지 표시와 함께 남긴다).</summary>
         public void SetPaused(bool value)
         {
             if (paused == value) return;
+            if (started && value) FinishMinute();
             paused = value;
             if (!started) return;
             if (!value) { Scan(); return; }
@@ -145,7 +161,7 @@ namespace UsageTracker
 
         public void Check()
         {
-            if (!started || paused) return;
+            if (!Ready() || paused) return;
             var alive = source.Pids();
             if (alive.Count == 0) return;   // 읽지 못함
             DateTime now = env.Now();
@@ -174,10 +190,10 @@ namespace UsageTracker
 
         public void Minute()
         {
-            if (!started) return;
+            if (!Ready()) return;
             long ts = env.Ts();
             DateTime now = env.Now();
-            if (ts - lastTs > Clock.MsToTs(TickIntervalMs * 3L)) Resume();   // 절전 알림 없이 잔 공백
+            if (Slept(ts)) Resume();   // 절전 알림 없이 잔 공백
             lastTs = ts;
             Total(ts, now);
             if (!paused) Programs(ts, now);
@@ -270,7 +286,7 @@ namespace UsageTracker
                 alive.Add(s.Pid);
                 Proc p;
                 if (procs.TryGetValue(s.Pid, out p) && p.Created != s.Created) { End(p, now); p = null; }   // 같은 번호를 다시 받은 다른 프로세스
-                if (p == null) { p = Add(s, based ? 0 : s.Cpu); fresh = true; }
+                if (p == null) { p = Add(Opened(s), based ? 0 : s.Cpu); fresh = true; }
                 else if (!based) p.Cpu = s.Cpu;
                 var g = p.Prog;
                 g.Cpu += Math.Max(0, s.Cpu - p.Cpu);
@@ -282,6 +298,16 @@ namespace UsageTracker
             }
             if (fresh) LogStarts(now);
             EndMissing(alive, now);
+        }
+
+        /// <summary>1분 기록이 10초 확인보다 먼저 본 새 프로세스도 핸들을 잡아 둔다 (열 수 없으면 훑은 값 그대로).</summary>
+        ProcSample Opened(ProcSample s)
+        {
+            var o = source.Open(s.Pid);
+            if (o == null) return s;
+            if (o.Created == s.Created) return o;
+            source.Close(o.Handle);
+            return s;
         }
 
         /// <summary>

@@ -235,6 +235,25 @@ namespace UsageTracker.Ui
             if (selected) using (var b = new SolidBrush(theme.Accent)) g.FillRectangle(b, bounds.X, bounds.Y, UiScale.Px(list, 3), bounds.Height);
             return cells;
         }
+
+        /// <summary>
+        /// Ctrl+휠이면 목록을 굴리지 않고 zoom(칸 수)을 부른다: 목록 글자 크기 (넓은 화면·전체 화면에서 글자가 작다는 피드백).
+        /// 터치패드처럼 휠 값이 잘게 오면 한 칸(120)이 모일 때마다.
+        /// </summary>
+        public static void ZoomOnWheel(ListView list, Action<int> zoom)
+        {
+            int sum = 0;
+            list.MouseWheel += (s, e) =>
+            {
+                if ((Control.ModifierKeys & Keys.Control) == 0) { sum = 0; return; }
+                var he = e as HandledMouseEventArgs;
+                if (he != null) he.Handled = true;
+                sum += e.Delta;
+                int steps = sum / 120;
+                sum -= steps * 120;
+                if (steps != 0) zoom(steps);
+            };
+        }
     }
 
     /// <summary>ListView 머리글(OwnerDraw)을 다시 그리게 한다.</summary>

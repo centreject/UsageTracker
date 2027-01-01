@@ -117,7 +117,7 @@ namespace UsageTracker.Ui
                 {
                     if (backBox.Checked && m.Window || awayBox.Checked && !report.Day.IsAway(m.At)) continue;
                     var t = report.Day.Totals[m.At];
-                    cpu[m.At] = m.Cpu / Math.Max(1, t == null || t.Cores == 0 ? Environment.ProcessorCount : t.Cores);
+                    cpu[m.At] += m.Cpu / Math.Max(1, t == null || t.Cores == 0 ? Environment.ProcessorCount : t.Cores);      // 일시정지한 분처럼 한 분에 두 줄이면 더한다
                     ram[m.At] = m.Ram;
                 }
             }

@@ -63,6 +63,7 @@ namespace UsageTracker.Ui
                 proc.Build();
                 proc.SetListFont(listFont, listBoldFont, images);
                 proc.TurnOn += TurnOnProcesses;
+                proc.Zoom += steps => SetListZoom(listZoom + steps * UiPrefs.ZoomStep);
                 proc.SummaryChanged += () => { if (procMode) summary.Text = proc.Summary; };
                 Themer.Apply(proc, theme);
             }
@@ -269,18 +270,7 @@ namespace UsageTracker.Ui
                 if (IsOnStar(hit.Item, e.X)) ToggleFavorite(new List<string> { ((Row)hit.Item.Tag).Key });
             };
             list.SmallImageList = images;
-            // Ctrl+휠: 목록 글자 크기 (넓은 화면·전체 화면에서 글자가 작다는 피드백). 이때는 목록을 굴리지 않는다
-            list.MouseWheel += (s, e) =>
-            {
-                if ((ModifierKeys & Keys.Control) == 0) { wheelAccum = 0; return; }
-                var he = e as HandledMouseEventArgs;
-                if (he != null) he.Handled = true;
-                wheelAccum += e.Delta;
-                int steps = wheelAccum / 120;
-                if (steps == 0) return;
-                wheelAccum -= steps * 120;
-                SetListZoom(listZoom + steps * UiPrefs.ZoomStep);
-            };
+            ListPaint.ZoomOnWheel(list, steps => SetListZoom(listZoom + steps * UiPrefs.ZoomStep));
             new ListFiller(list, () => theme.Back);   // 마지막 줄 아래로 열 구분선이 내려가지 않게
             list.BackColor = theme.Back;
             list.ForeColor = theme.Text;

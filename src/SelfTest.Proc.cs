@@ -168,18 +168,36 @@ namespace UsageTracker
             True("같은 번호를 다시 받은 프로세스를 1분 확인에서 구분", ProcSaved(t, dir, day, @"C:\x\one.exe").Runs[0].End != null && ProcSaved(t, dir, day, @"C:\x\two.exe").Runs.Count == 1);
             True("자식보다 늦게 시작한 것은 부모로 적지 않음", ProcSaved(t, dir, day, @"C:\x\two.exe").Runs[0].Parent == ProcFormat.ParentUnknown);
 
+            env.T = 61; procs.Start(800, @"C:\x\minute.exe"); procs.Use(800, 1);
+            env.T = 120; t.Tick(); env.T = 121.5; procs.Use(800, 1.5); procs.End(800); env.T = 130; t.CheckProcesses();      // 10초 확인보다 1분 기록이 먼저 본 프로세스
+            var byMinute = ProcSaved(t, dir, day, @"C:\x\minute.exe").Runs[0];
+            Near("1분 기록에서 처음 본 프로세스도 끝난 시각이 정확함", 121, (byMinute.End.Value - env.Base).TotalSeconds, 0.9);
+            Near("쓴 CPU도", 2.5, byMinute.CpuSec, 0.01);
+
             for (uint i = 0; i < 50; i++) procs.Start(1000 + i, @"C:\b\cc.exe", 700);
-            env.T = 70; t.CheckProcesses();
+            env.T = 140; t.CheckProcesses();
             True("짧은 프로세스가 몰려도 잡아 두는 핸들은 " + ProcMonitor.MaxHandles + "개까지 (" + procs.Held + ")", procs.Held == ProcMonitor.MaxHandles);
             for (uint i = 0; i < 50; i += 2) procs.End(1000 + i);
-            RunTo(env, t, 240);
+            RunTo(env, t, 300);
             True("1분 기록을 두 번 지나면 핸들을 놓음", procs.Held == 0);
             True("묶음 실행 50번", ProcSaved(t, dir, day, @"C:\b\cc.exe").Runs.Count == 50);
             procs.Start(2000, null, 4).Name = "Registry"; procs.Start(4, null).Name = "System"; procs.Start(2001, null, 700).Name = "svchost.exe";
-            env.T = 250; t.CheckProcesses(); t.Shutdown();
+            env.T = 310; t.CheckProcesses(); t.Shutdown();
             var names = ProcFiles.LoadList(dir).ConvertAll(g => g.Name + "|" + g.Path);
             True("커널 프로세스는 하나로 묶고, 경로 없는 다른 것은 이름으로 따로", names.Contains(ProcFormat.KernelName + "|" + ProcFormat.KernelPath) && names.Contains("svchost.exe|") && !names.Contains("Registry|"));
             True("남은 핸들 없음", procs.Held == 0);
+
+            // 켤 때 다른 프로그램이 목록 파일을 잡고 있으면, 풀린 뒤에 이어서 시작한다 (번호를 다시 쓰지 않게 목록을 읽기 전에는 적지 않는다)
+            string list = Path.Combine(dir, ProcFormat.ListFile);
+            int last = ProcFiles.LoadList(dir).Count;
+            procs.Start(3000, @"C:\x\after.exe");
+            using (new FileStream(list, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                t = NewProcTracker(env, procs, dir);
+                env.T = 320; t.CheckProcesses();
+            }
+            env.T = 330; t.CheckProcesses(); t.Shutdown();
+            True("목록을 읽은 뒤 시작하고 번호를 이어서 씀", ProcId(dir, @"C:\x\after.exe") == last + 1);
         }
 
         /// <summary>지금까지의 기록을 저장하고 그 프로그램의 하루를 읽는다.</summary>
@@ -538,8 +556,10 @@ namespace UsageTracker
                         var h = kv.Value.Hours[i];
                         if (h == null) continue;
                         sum += h.Cpu;
-                        // 1분 기록은 0.1% 단위라 한 줄에 0.03초까지 어긋난다
-                        if (h.Away > h.Cpu + 2 || h.Back > h.Cpu + 0.1 || h.AwayBack > h.Away + 0.1 || h.WindowMinutes > h.Minutes)
+                        // 1분 기록은 0.1% 단위라 한 줄에 0.03초까지 어긋난다. 요약을 나눠 적은 바로 그 분에 갑자기 꺼지면 그 1분은 어느 쪽에도 들지 않을 수 있다
+                        double oneMinute = 0;
+                        foreach (var m in kv.Value.Minutes) if (m.At / 60 == i) oneMinute = Math.Max(oneMinute, m.Cpu * 0.6);
+                        if (h.Away > h.Cpu + 2 + oneMinute || h.Back > h.Cpu + 0.1 || h.AwayBack > h.Away + 0.1 || h.WindowMinutes > h.Minutes)
                             no(ProcFiles.FileName(path) + " " + day.Day + "일 " + i + "시 일부가 전체보다 큼 (CPU " + h.Cpu.ToString("0.0") + " 창 없음 " + h.Back.ToString("0.0") + " 자리 비움 " + h.Away.ToString("0.0") + "/" + h.AwayBack.ToString("0.0") + " 분 " + h.Minutes + "/" + h.WindowMinutes + ")");
                     }
                     counted[path] = sum;

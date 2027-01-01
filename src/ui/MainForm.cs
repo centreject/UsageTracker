@@ -88,7 +88,6 @@ namespace UsageTracker.Ui
         int listZoom = 100;
         Font listFont, listBoldFont;   // 목록 글꼴과 정렬 중인 머리글용 굵은 글꼴
         int baseIconSize;   // 100%일 때 아이콘 크기 (배율 반영)
-        int wheelAccum;     // 터치패드처럼 휠 값이 잘게 올 때 한 칸(120)이 모이면 바꾼다
 
         /// <summary>처음 보여 줄 기간(0=일 1=주 2=월 3=년, -1=저장값 사용)과 선택할 앱. 화면 확인용 (--view=, --select=).</summary>
         public int InitialView = -1;

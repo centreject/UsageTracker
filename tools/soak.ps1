@@ -10,22 +10,25 @@
 # relative to the reference: a step that the reference shows too is the environment, not a leak.
 #
 # Pass: growth after warm-up (beyond the reference's) within limits, no errors, still running, clean exit.
-# Usage: .\tools\soak.ps1 [-Minutes 12] [-Exe <candidate>] [-Reference <exe> | -NoReference]
+# Usage: .\tools\soak.ps1 [-Minutes 12] [-Exe <candidate>] [-Reference <exe> | -NoReference] [-Proc]
+#        -Proc: the candidate also records processes (setting procMonitor=1; its 10 s check becomes 1/6 s here). Run the test
+#        twice after changing the recorder: without it the candidate must match the reference, with it the growth limits hold too.
 #        exit code = number of failed checks
 # Default 12 min = about 12 h: the recorder normally runs from logon to logoff on one day (longest observed
 # process lifetime 6 h, 2026-11), so a full day of uptime is not assumed.
 # (ASCII only: Windows PowerShell 5.1 reads BOM-less scripts as the ANSI code page.)
 param([int]$Minutes = 12, [string]$Exe = "$PSScriptRoot\..\bin\UsageTracker.exe",
       [string]$Reference = (Join-Path $env:LOCALAPPDATA 'Programs\UsageTracker\UsageTracker.exe'), [switch]$NoReference,
-      [int]$MaxHandleGrowth = 15, [double]$MaxCommitGrowthMB = 1.5)
+      [int]$MaxHandleGrowth = 15, [double]$MaxCommitGrowthMB = 1.5, [switch]$Proc)
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace SK -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);'
-$work = Join-Path $env:TEMP ('UsageTracker-soak-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$work = Join-Path $env:TEMP ('UsageTracker-soak-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + $(if ($Proc) { '-proc' }))
 New-Item -ItemType Directory -Force $work | Out-Null
 
 function Start-Recorder($label, $exe) {
     $data = Join-Path $work "data-$label"
     New-Item -ItemType Directory -Force $data | Out-Null
+    if ($Proc -and $label -eq 'candidate') { Set-Content -Encoding ascii (Join-Path $data 'settings.ini') 'procMonitor=1' }
     # --idle=20: idle starts after 20 s without input, so idle/return and the 2-second idle poll are exercised too
     $p = Start-Process $exe -ArgumentList "`"--data=$data`" --tick=1 --flush=5 --idle=20" -PassThru
     $title = 'UsageTracker.Recorder|' + [IO.Path]::GetFullPath($data).TrimEnd('\').ToLowerInvariant()
