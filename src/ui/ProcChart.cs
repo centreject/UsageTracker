@@ -56,7 +56,13 @@ namespace UsageTracker.Ui
             base.Dispose(disposing);
         }
 
-        int S(int v) { return UiScale.Px(this, v); }
+        Font scaledFor;
+        double scale;
+        int S(int v)
+        {
+            if (scaledFor != Font) { scaledFor = Font; scale = UiScale.OfFont(Font); }
+            return (int)Math.Round(v * scale);
+        }
 
         /// <summary>값을 넘는 보기 좋은 눈금 끝: 1·2·5 단위.</summary>
         internal static double NiceTop(double max)

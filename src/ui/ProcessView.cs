@@ -77,6 +77,7 @@ namespace UsageTracker.Ui
             this.theme = theme;
             this.titleFont = titleFont;
             this.boldFont = boldFont;
+            scale = UiScale.OfFont(boldFont);
             signatures = new SignatureStore(dataDir);
             Dock = DockStyle.Fill;
             Margin = Padding.Empty;
@@ -114,7 +115,8 @@ namespace UsageTracker.Ui
             split.SplitterMoving += (s, e) => splitMoved = true;      // 직접 끌 때만 온다
         }
 
-        int S(int px) { return UiScale.Px(this, px); }
+        double scale;      // 글꼴에 맞춘 배율. 미리 계산해 둔다: 창을 닫을 때 글꼴이 먼저 없어진 뒤에도 크기 바뀜이 온다
+        int S(int px) { return (int)Math.Round(px * scale); }
 
         const int MinChart = 88, MaxChart = 150, MinList = 140;
 
@@ -168,6 +170,7 @@ namespace UsageTracker.Ui
         public void Rescale(double ratio, Font title, Font header)
         {
             titleFont = title; boldFont = header;
+            scale = UiScale.OfFont(header);
             detail.TitleFont = title; detail.HeaderFont = header;
             foreach (var l in introTitles) l.Font = title;
             foreach (var l in introHeaders) l.Font = header;
@@ -252,7 +255,7 @@ namespace UsageTracker.Ui
             list.DrawRow = DrawRow;
             list.GotFocus += (s, e) => list.Invalidate();
             list.LostFocus += (s, e) => list.Invalidate();
-            columnWidth = new double[] { S(98), 0, S(132), S(98), S(92), S(104) };
+            columnWidth = new double[] { S(94), 0, S(134), S(88), S(92), S(88) };
             string[] headers = { "지금", "이름", "자리 비움 중 CPU", "전체 CPU", "메모리 최고", "처음 본 때" };
             for (int i = 0; i < headers.Length; i++) list.Columns.Add(headers[i], (int)columnWidth[i], i >= ColAway ? HorizontalAlignment.Right : HorizontalAlignment.Left);
             list.ColumnClick += (s, e) =>
@@ -301,7 +304,7 @@ namespace UsageTracker.Ui
             int room = list.Width - SystemInformation.VerticalScrollBarWidth - 4, shown = columnWidth.Length;
             Func<int, int> width = i => (int)Math.Round(columnWidth[i] * z);
             Func<int> name = () => { int w = room; for (int i = 0; i < shown; i++) w -= width(i); return w; };
-            while (shown > ColCpu && name() < S(150) * z) shown--;
+            while (shown > ColCpu && name() < S(130) * z) shown--;
             var want = new int[columnWidth.Length];
             bool same = true;
             for (int i = 0; i < want.Length; i++)
