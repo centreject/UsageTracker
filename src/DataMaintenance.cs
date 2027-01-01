@@ -57,11 +57,11 @@ namespace UsageTracker
         /// <summary>앱별 구간(활성·실행)인지. PC 켜짐·사용 구간은 앱과 무관해서 지우지 않는다.</summary>
         static bool IsAppKind(char kind) { return kind == 'A' || kind == 'R'; }
 
-        /// <summary>모든 기록과 앱 정보·이름·묶음을 지운다. 설정(settings.ini)은 남긴다.</summary>
+        /// <summary>모든 기록과 앱 정보·이름·묶음·아이콘을 지운다. 설정(settings.ini)은 남긴다.</summary>
         public static void ResetAll(string dir)
         {
             foreach (var f in Directory.GetFiles(dir, SessionFormat.FilePattern)) File.Delete(f);
-            foreach (var name in new[] { "appinfo.tsv", "apps.tsv", "groups.tsv", AppResolver.CollisionFile })
+            foreach (var name in new[] { "appinfo.tsv", "apps.tsv", "groups.tsv", AppResolver.CollisionFile, Ui.IconStore.FileName })
             {
                 string f = Path.Combine(dir, name);
                 if (File.Exists(f)) File.Delete(f);

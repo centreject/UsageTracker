@@ -27,6 +27,13 @@ namespace UsageTracker.Ui
                 else if (a == "--yes") autoYes = true;   // 시험용: 팝업 없이 바로 업데이트 (시험 폴더 --data=와 함께일 때만)
             }
 
+            if (!settingsOnly && !updateCheck)
+            {
+                // 통계 창을 띄울 때 쓰는 코드의 목록을 ui.jit에 적어 두고, 다음부터 여러 코어가 미리 준비하게 한다 (.NET 기능. 여는 시간 약 0.1초 단축)
+                System.Runtime.ProfileOptimization.SetProfileRoot(dataDir);
+                System.Runtime.ProfileOptimization.StartProfile("ui.jit");
+            }
+
             // 시험 폴더(--data=)로 연 창·설정·업데이트 확인은 폴더마다 분리해 설치본과 서로 막지 않게 한다
             string suffix = devMode ? "." + Program.Fnv(dataDir.TrimEnd('\\').ToLowerInvariant()) : "";
 

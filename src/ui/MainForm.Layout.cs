@@ -67,7 +67,7 @@ namespace UsageTracker.Ui
             favOnlyBox.Text = "★ 즐겨찾기만";
             favOnlyBox.AutoSize = true;
             favOnlyBox.Margin = new Padding(12, 7, 0, 0);
-            favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; if (!loading) { Populate(SelectedKeys()); OnSelection(); } };
+            favOnlyBox.CheckedChanged += (s, e) => { favOnly = favOnlyBox.Checked; if (!loading) FilterList(); };
             filterBar.Controls.Add(favOnlyBox);
             runningBox.Text = "실행 시간 열";
             runningBox.AutoSize = true;
@@ -77,7 +77,7 @@ namespace UsageTracker.Ui
             searchBox.Width = ScalePx(200);
             searchBox.BorderStyle = BorderStyle.FixedSingle;   // 굵은 입체 테두리가 다크에서 튀지 않게
             searchBox.Margin = new Padding(0, 4, 0, 0);
-            searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); if (!loading) { Populate(SelectedKeys()); OnSelection(); } };
+            searchBox.TextChanged += (s, e) => { search = searchBox.Text.Trim(); if (!loading) FilterList(); };
             searchBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { searchBox.Clear(); e.Handled = e.SuppressKeyPress = true; } };
             searchBox.HandleCreated += (s, e) => Native.SendMessage(searchBox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, "앱 검색 (Ctrl+F)");
             filterBar.Controls.Add(searchBox);
@@ -192,10 +192,9 @@ namespace UsageTracker.Ui
             list.HideSelection = false;
             list.MultiSelect = true;   // 합치기용
             list.BorderStyle = BorderStyle.None;
-            list.OwnerDraw = true;     // 머리글을 테마 색으로 그린다 (항목은 기본 그리기)
+            list.OwnerDraw = true;     // 머리글을 테마 색으로 그린다
             list.DrawColumnHeader += DrawHeader;
-            list.DrawItem += (s, e) => { };          // 칸별로 그린다 (DrawSubItem)
-            list.DrawSubItem += DrawCell;
+            list.DrawRow = DrawRow;
             list.GotFocus += (s, e) => list.Invalidate();
             list.LostFocus += (s, e) => list.Invalidate();
             list.DoubleClick += (s, e) =>
@@ -258,7 +257,7 @@ namespace UsageTracker.Ui
                 "비율: 이 기간 전체 활성 시간 중 이 앱의 몫입니다. 막대는 가장 많이 쓴 앱을 꽉 찬 길이로 그립니다."
             });
             FormClosed += (s, e) => { headerTips.Dispose(); undoTip.Dispose(); };
-            list.SelectedIndexChanged += (s, e) => { if (!suppressSelect) OnSelection(); };
+            list.SelectedIndexChanged += (s, e) => { if (!suppressSelect) OnSelectionLater(); };
             list.Resize += (s, e) => { FitNameColumn(); FitNameColumnLater(); };
             list.ClientSizeChanged += (s, e) => FitNameColumnLater();   // 세로 스크롤바가 생기거나 없어질 때 (창 크기는 그대로)
             split.Panel1.Controls.Add(list);
@@ -354,43 +353,41 @@ namespace UsageTracker.Ui
             return false;
         }
 
-        /// <summary>목록 칸 그리기: 테마 색 배경·선택 색, 첫 칸은 아이콘 + 이름.</summary>
-        void DrawCell(object sender, DrawListViewSubItemEventArgs e)
+        /// <summary>목록 줄 그리기: 테마 색 배경·선택 색, 첫 칸은 아이콘 + 이름. 글자는 한 줄(SingleLine)이라고 알려야 높이를 따로 재지 않는다.</summary>
+        void DrawRow(Graphics g, int index)
         {
-            var row = (Row)e.Item.Tag;
+            const TextFormatFlags text = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            var item = list.Items[index];
+            var row = (Row)item.Tag;
+            bool selected = item.Selected;
+            var bounds = item.Bounds;
+            var cells = new Rectangle[list.Columns.Count];
+            int x = bounds.X;
+            for (int i = 0; i < cells.Length; i++) { cells[i] = new Rectangle(x, bounds.Y, list.Columns[i].Width, bounds.Height); x += cells[i].Width; }
+
             Color back = theme.Back;
-            if (e.Item.Selected)
+            if (selected)
                 back = theme.Dark ? Color.FromArgb(list.Focused ? 0x24 : 0x33, list.Focused ? 0x4a : 0x33, list.Focused ? 0x7a : 0x31)
                                   : (list.Focused ? Color.FromArgb(0xcc, 0xe0, 0xfa) : Color.FromArgb(0xe3, 0xe2, 0xdc));
-            using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (var b = new SolidBrush(back)) g.FillRectangle(b, bounds.X, bounds.Y, x - bounds.X, bounds.Height);
             // 선택한 줄은 왼쪽에 강조색 띠도 (배경색만으로는 약하다는 피드백)
-            if (e.Item.Selected && e.ColumnIndex == 0)
-                using (var b = new SolidBrush(theme.Accent)) e.Graphics.FillRectangle(b, e.Bounds.X, e.Bounds.Y, ScalePx(3), e.Bounds.Height);
+            if (selected) using (var b = new SolidBrush(theme.Accent)) g.FillRectangle(b, bounds.X, bounds.Y, ScalePx(3), bounds.Height);
 
-            var r = e.Bounds;
+            int sz = images.ImageSize.Width, pad = ScalePx(4);
+            var img = ListIcons.Get(row.Key, PathOf(row.Key));
+            if (img != null) g.DrawImage(img, bounds.X + pad, bounds.Y + (bounds.Height - sz) / 2, sz, sz);
+            DrawRatioBar(g, cells[3], row);
+
             Color fore = row.Hidden ? theme.Subtle : theme.Text;
-            if (e.ColumnIndex == 0)
-            {
-                int sz = images.ImageSize.Width;
-                int pad = ScalePx(4);
-                var img = ListIcons.Get(row.Key, PathOf(row.Key));
-                if (img != null) e.Graphics.DrawImage(img, r.X + pad, r.Y + (r.Height - sz) / 2, sz, sz);
-                // 아이콘 옆 별 자리: 즐겨찾기면 노란 별 (자리는 항상 비워 둬서 이름 줄이 맞는다)
-                var star = new Rectangle(r.X + pad + sz + pad, r.Y, StarWidth, r.Height);
-                if (row.Favorite)
-                    TextRenderer.DrawText(e.Graphics, "★", list.Font, star, theme.Dark ? Color.FromArgb(0xc9, 0x85, 0x00) : Color.FromArgb(0xed, 0xa1, 0x00),
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
-                var tr = new Rectangle(star.Right + 2, r.Y, r.Right - star.Right - 4, r.Height);
-                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, tr, fore,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            }
-            else
-            {
-                var tr = new Rectangle(r.X + 4, r.Y, r.Width - 10, r.Height);
-                if (e.ColumnIndex == 3) DrawRatioBar(e.Graphics, r, row);
-                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, tr, fore,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            }
+            // 아이콘 옆 별 자리: 즐겨찾기면 노란 별 (자리는 항상 비워 둬서 이름 줄이 맞는다)
+            var star = new Rectangle(bounds.X + pad + sz + pad, bounds.Y, StarWidth, bounds.Height);
+            if (row.Favorite)
+                TextRenderer.DrawText(g, "★", list.Font, star, theme.Dark ? Color.FromArgb(0xc9, 0x85, 0x00) : Color.FromArgb(0xed, 0xa1, 0x00),
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, item.Text, list.Font, new Rectangle(star.Right + 2, bounds.Y, cells[0].Right - star.Right - 4, bounds.Height), fore, text);
+            for (int i = 1; i < cells.Length; i++)
+                if (cells[i].Width > 0)   // 숨긴 실행 시간 열
+                    TextRenderer.DrawText(g, item.SubItems[i].Text, list.Font, new Rectangle(cells[i].X + 4, bounds.Y, cells[i].Width - 10, bounds.Height), fore, text | TextFormatFlags.Right);
         }
 
         double maxRatio;

@@ -13,7 +13,6 @@ namespace UsageTracker
         public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
         // 메시지
-        public const uint WM_DESTROY = 0x0002;
         public const uint WM_QUERYENDSESSION = 0x0011;
         public const uint WM_ENDSESSION = 0x0016;
         public const uint WM_TIMECHANGE = 0x001E;
@@ -135,6 +134,8 @@ namespace UsageTracker
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, string l);
         [DllImport("user32.dll")] public static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+        [DllImport("user32.dll")] public static extern IntPtr GetDCEx(IntPtr hwnd, IntPtr clip, uint flags);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
         [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO lii);
         [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
         [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();

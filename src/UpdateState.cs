@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -31,8 +30,8 @@ namespace UsageTracker
                 {
                     string k = kv.Key, v = kv.Value;
                     DateTime t;
-                    if (k == "lastCheck" && DateTime.TryParseExact(v, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) s.LastCheck = t;
-                    else if (k == "retryAfter" && DateTime.TryParseExact(v, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) s.RetryAfter = t;
+                    if (k == "lastCheck" && SessionFormat.TryParseTime(v, out t)) s.LastCheck = t;
+                    else if (k == "retryAfter" && SessionFormat.TryParseTime(v, out t)) s.RetryAfter = t;
                     else if (k == "skip") s.SkipVersion = v;
                 }
             }
@@ -43,8 +42,8 @@ namespace UsageTracker
         public void Save()
         {
             var sb = new StringBuilder();
-            if (LastCheck != DateTime.MinValue) sb.Append("lastCheck=").Append(LastCheck.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("\r\n");
-            if (RetryAfter != DateTime.MinValue) sb.Append("retryAfter=").Append(RetryAfter.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("\r\n");
+            if (LastCheck != DateTime.MinValue) sb.Append("lastCheck=").Append(SessionFormat.FormatTime(LastCheck)).Append("\r\n");
+            if (RetryAfter != DateTime.MinValue) sb.Append("retryAfter=").Append(SessionFormat.FormatTime(RetryAfter)).Append("\r\n");
             if (SkipVersion.Length > 0) sb.Append("skip=").Append(SkipVersion).Append("\r\n");
             AtomicFile.WriteAllText(path, sb.ToString());
         }

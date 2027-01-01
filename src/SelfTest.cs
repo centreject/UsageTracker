@@ -130,6 +130,10 @@ namespace UsageTracker
                 { "T71 무작위 사용: 겹침·잔 시간·닫히지 않은 구간 없음", T71_RandomUsage },
                 { "T72 시청 중 조용한 장면·잠깐 앞에 뜬 창 뒤에도 이어짐", T72_WatchSurvivesShortBreak },
                 { "T73 작업 표시줄이 맨 앞일 때 시청, 위에 있는 기록 제외 앱 창은 건너뜀", T73_WatchWithoutFrontApp },
+                { "T74 아이콘 저장 파일: 다음부터 exe를 열지 않음, 바뀐 exe·깨진 파일은 다시 꺼냄", T74_IconStore },
+                { "T75 앱 색을 처음 정할 때 아이콘을 동시에 꺼내도 색은 같음", T75_ColorsInParallel },
+                { "T76 기록 줄을 나누지 않고 읽어도 판정이 같음", T76_FastLineReading },
+                { "T77 앱 이름의 & 표시, 저장 실패 안내", T77_AmpersandAndSaveFailure },
             };
             if (seedsArg != null)
             {
@@ -256,6 +260,12 @@ namespace UsageTracker
         {
             var segs = UsageReader.Read(dir, day.Date, day.Date.AddDays(days), day.Date.AddDays(days + 1), false);
             return UsageReader.Summarize(segs, id => id, day.Date, day.Date.AddDays(days));
+        }
+
+        /// <summary>앱(들)의 [from, to) 활성(kind='A') 또는 실행(kind='R') 시간(초). 겹치는 구간은 한 번만 센다.</summary>
+        static double AppSeconds(string dir, ICollection<string> ids, char kind, DateTime from, DateTime to, DateTime now, bool recorderAlive)
+        {
+            return UsageReader.UnionSeconds(UsageReader.Read(dir, from, to, now, recorderAlive, new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase).Contains, kind));
         }
 
         static double Get(Dictionary<string, double> d, string k) { double v; return d.TryGetValue(k, out v) ? v : 0; }

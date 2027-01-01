@@ -68,6 +68,11 @@ namespace UsageTracker.Ui
             finally { inDialog = false; }
         }
 
+        bool Save(Action save)
+        {
+            return SafeSave.Run(save, m => RunModal(() => MessageBox.Show(this, m, WindowTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning)));
+        }
+
         void Rename()
         {
             var keys = SelectedKeys();
@@ -81,7 +86,7 @@ namespace UsageTracker.Ui
                 if (RunModal(() => d.ShowDialog(this)) != DialogResult.OK) return;
                 if (group && string.IsNullOrWhiteSpace(d.Value)) return;
                 catalog.Rename(key, d.Value);
-                catalog.Save();
+                Save(catalog.Save);
             }
             RefreshData();
         }
@@ -92,7 +97,7 @@ namespace UsageTracker.Ui
             if (keys.Count == 0) return;
             bool fav = !keys.All(k => catalog.IsFavorite(k));
             foreach (var k in keys) catalog.SetFavorite(k, fav);
-            catalog.Save();
+            Save(catalog.Save);
             RefreshData();
         }
 
@@ -102,7 +107,7 @@ namespace UsageTracker.Ui
             if (keys.Count == 0) return;
             bool hide = !keys.All(k => catalog.IsHidden(k));
             foreach (var k in keys) catalog.SetHidden(k, hide);
-            catalog.Save();
+            Save(catalog.Save);
             RefreshData();
         }
 
@@ -116,7 +121,7 @@ namespace UsageTracker.Ui
             {
                 if (RunModal(() => d.ShowDialog(this)) != DialogResult.OK || string.IsNullOrWhiteSpace(d.Value)) return;
                 string g = catalog.Merge(keys, d.Value.Trim());
-                catalog.Save();
+                Save(catalog.Save);
                 RefreshData();
                 SelectKey(g);
             }
@@ -127,7 +132,7 @@ namespace UsageTracker.Ui
             var keys = SelectedKeys();
             if (keys.Count != 1 || !AppCatalog.IsGroup(keys[0])) return;
             catalog.Unmerge(keys[0]);
-            catalog.Save();
+            Save(catalog.Save);
             RefreshData();
         }
 
@@ -159,8 +164,7 @@ namespace UsageTracker.Ui
             var list = settings.Exclude;
             list.AddRange(ids);
             settings.Exclude = list;
-            settings.Save();
-            Recorder.Send(Tray.CmdReloadSettings);
+            if (Save(settings.Save)) Recorder.Send(Tray.CmdReloadSettings);
             RefreshData();
         }
 
@@ -243,7 +247,9 @@ namespace UsageTracker.Ui
                 ratio = Math.Max(minRatio, avail - fixedW - minName);
                 w = Math.Max(minName, avail - fixedW - ratio);
             }
+            bool changed = list.Columns[3].Width != ratio || list.Columns[0].Width != w;
             fittingColumns = true;
+            if (changed) list.BeginUpdate();   // 열 하나를 바꿀 때마다 목록 전체를 바로 다시 그린다: 다 바꾼 뒤 한 번만
             try
             {
                 if (list.Columns[3].Width != ratio) list.Columns[3].Width = ratio;
@@ -252,7 +258,7 @@ namespace UsageTracker.Ui
                 // 열이 다 들어가는데도 쓸모없는 가로 스크롤바가 남는다
                 else if (list.IsHandleCreated) Native.SendMessage(list.Handle, 0x101E /*LVM_SETCOLUMNWIDTH*/, IntPtr.Zero, (IntPtr)w);
             }
-            finally { fittingColumns = false; }
+            finally { if (changed) list.EndUpdate(); fittingColumns = false; }
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -280,7 +286,7 @@ namespace UsageTracker.Ui
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            if (sum != null) RefreshIfCurrent();   // 다시 앞으로 올 때 최신으로
+            if (Opened) RefreshIfCurrent();   // 다시 앞으로 올 때 최신으로 (처음 뜰 때는 Load에서 방금 읽었다: 또 읽으면 그만큼 늦게 그려진다)
         }
 
         /// <summary>최소화를 풀면 쉬는 동안 밀린 새로 고침을 한다. 활성화 없이 되돌아올 수도 있어(Win+D 등) OnActivated만으로는 모자란다.</summary>

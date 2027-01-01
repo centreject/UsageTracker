@@ -188,10 +188,10 @@ namespace UsageTracker
             var fm = UsageReader.FirstMonth(dir);
             True("가장 오래된 기록 달", fm == new DateTime(2026, 2, 1));
             var to = new DateTime(2026, 3, 21);
-            Near("전체 활성 (여러 달)", 3600 + 1800 + 30 + 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', fm.Value, to, now, false));
-            Near("묶음 전체 활성", 3600 + 1800 + 30 + 3600 + 300 + 1800, UsageReader.AppSeconds(dir, new[] { "a.exe", "b.exe" }, 'A', fm.Value, to, now, false));
-            Near("CLI 묶음 실행은 겹친 시간 한 번만", 5400, UsageReader.AppSeconds(dir, new[] { "cli:x.exe", "cli:y.exe" }, 'R', fm.Value, to, now, false));
-            Near("최근 기간만", 3600 + 300, UsageReader.AppSeconds(dir, new[] { "a.exe" }, 'A', new DateTime(2026, 3, 3), new DateTime(2026, 3, 5), now, false));
+            Near("전체 활성 (여러 달)", 3600 + 1800 + 30 + 3600 + 300, AppSeconds(dir, new[] { "a.exe" }, 'A', fm.Value, to, now, false));
+            Near("묶음 전체 활성", 3600 + 1800 + 30 + 3600 + 300 + 1800, AppSeconds(dir, new[] { "a.exe", "b.exe" }, 'A', fm.Value, to, now, false));
+            Near("CLI 묶음 실행은 겹친 시간 한 번만", 5400, AppSeconds(dir, new[] { "cli:x.exe", "cli:y.exe" }, 'R', fm.Value, to, now, false));
+            Near("최근 기간만", 3600 + 300, AppSeconds(dir, new[] { "a.exe" }, 'A', new DateTime(2026, 3, 3), new DateTime(2026, 3, 5), now, false));
             var onlyB = UsageReader.Read(dir, fm.Value, to, now, false, id => id == "b.exe");
             True("앱 필터로 읽기", onlyB.Count == 1 && onlyB[0].AppId == "b.exe");
             True("기록 없는 폴더", UsageReader.FirstMonth(NewDir()) == null);
@@ -789,6 +789,139 @@ namespace UsageTracker
             {
                 System.Threading.Thread.CurrentThread.CurrentCulture = prevCulture;
             }
+        }
+
+        static string Pixels(System.Drawing.Image img)
+        {
+            if (img == null) return null;
+            using (var b = new System.Drawing.Bitmap(img))
+            {
+                var sb = new StringBuilder(b.Width + "x" + b.Height);
+                for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) sb.Append(',').Append(b.GetPixel(x, y).ToArgb());
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>한 번 꺼낸 아이콘은 다음부터 exe를 열지 않고 쓴다 (열 때마다 백신이 파일을 검사해 통계 창이 몇 초씩 늦었다).</summary>
+        static void T74_IconStore()
+        {
+            string dir = NewDir(), file = Path.Combine(dir, Ui.IconStore.FileName), exe = Path.Combine(dir, "a.exe");
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string other = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            File.Copy(self, exe);
+            string want, changed;
+            using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(exe)) want = Pixels(ico.ToBitmap());
+            using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(other)) changed = Pixels(ico.ToBitmap());
+            True("시험에 쓸 두 아이콘이 다르다", want != changed);
+
+            var store = new Ui.IconStore(dir);
+            True("처음에는 exe에서 꺼낸다", Pixels(store.Get(exe)) == want);
+            store.Save(new[] { exe });
+            using (new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.None))   // 아무도 열 수 없게 잠근다
+                True("다음 실행에서는 exe를 열지 않고 같은 그림", Pixels(new Ui.IconStore(dir).Get(exe)) == want);
+
+            var written = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
+            store = new Ui.IconStore(dir);
+            store.Get(exe); store.Save(new[] { exe });
+            True("바뀐 것이 없으면 다시 쓰지 않는다", File.Exists(file) && File.GetLastWriteTimeUtc(file) == written);
+
+            File.Copy(other, exe, true);
+            store = new Ui.IconStore(dir);
+            True("exe가 바뀌면 다시 꺼낸다", Pixels(store.Get(exe)) == changed);
+            True("exe가 없으면 null", store.Get(Path.Combine(dir, "none.exe")) == null);
+            store.Save(new string[0]);
+            True("목록에 없는 앱은 남기지 않는다", File.Exists(file) && new FileInfo(file).Length == 0);
+
+            File.WriteAllText(file, exe + "\t1\t2\t!!!\r\n쓰다 만 줄");
+            True("깨진 파일이면 다시 꺼낸다", Pixels(new Ui.IconStore(dir).Get(exe)) == changed);
+            DataMaintenance.ResetAll(dir);
+            True("기록을 초기화하면 아이콘 파일도 지운다", !File.Exists(file));
+        }
+
+        /// <summary>처음 한 번은 모든 앱의 아이콘을 꺼내야 하므로 여러 개를 동시에 한다. 끝나는 순서가 달라도 앱 색은 같아야 한다.</summary>
+        static void T75_ColorsInParallel()
+        {
+            string dir = NewDir();
+            var sb = new StringBuilder("V\t1\r\n");
+            for (int i = 0; i < 40; i++) sb.Append("app" + i + ".exe\tApp" + i + "\t\t2026-12-01 09:" + i.ToString("00") + ":00\r\n");
+            File.WriteAllText(Path.Combine(dir, "appinfo.tsv"), sb.ToString(), AtomicFile.Utf8NoBom);
+            var cat = new AppCatalog(dir);
+            var theme = Ui.Theme.Light();
+            Func<string, int> number = id => int.Parse(id.Substring(3, id.Length - 7));
+            Func<string, double> hue = id => number(id) % 7 == 0 ? double.NaN : number(id) * 53 % 360;
+            int running = 0, most = 0;
+            object gate = new object();
+            Func<string, double> slow = id =>
+            {
+                lock (gate) most = Math.Max(most, ++running);
+                System.Threading.Thread.Sleep(5 + number(id) * 7 % 20);
+                lock (gate) running--;
+                return hue(id);
+            };
+            var a = new Ui.AppColorIndex(); var b = new Ui.AppColorIndex();
+            bool same = true;
+            foreach (var id in cat.Info.Keys) same &= a.ColorOf(id, "::hidden", cat, theme, slow) == b.ColorOf(id, "::hidden", cat, theme, hue);
+            True("아이콘 색을 여러 개 동시에 구한다 (동시에 " + most + "개)", most > 1 || Environment.ProcessorCount == 1);
+            True("끝나는 순서와 상관없이 앱 색이 같다", same && cat.Info.Count == 40);
+        }
+
+        /// <summary>기록 줄을 칸으로 나누지 않고 바로 읽는 길이 원래 방식(Split + TryParseExact)과 똑같이 판정하는지. 절반은 한 글자를 망가뜨린다.</summary>
+        static void T76_FastLineReading()
+        {
+            var rnd = new Random(76);
+            Func<string, DateTime?> slow = x =>
+            {
+                DateTime t;
+                return DateTime.TryParseExact(x, SessionFormat.TimeFormat, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) ? t : (DateTime?)null;
+            };
+            Func<string> time = () => SessionFormat.FormatTime(new DateTime(2024, 1, 1).AddSeconds(rnd.Next(200000000)));
+            const string junk = "0123456789 -:\tARPUOF가";
+            int lines = 0, times = 0, read = 0;
+            for (int i = 0; i < 20000; i++)
+            {
+                string line = "AARRPUOF"[rnd.Next(8)] + "\t" + time() + "\t" + time() + "\tapp" + rnd.Next(50) + ".exe";
+                if (i % 2 == 1)
+                {
+                    int at = rnd.Next(line.Length), how = rnd.Next(4);
+                    line = how == 0 ? line.Remove(at, 1) : how == 1 ? line.Insert(at, junk[rnd.Next(junk.Length)].ToString())
+                        : how == 2 ? line.Substring(0, at) : line.Substring(0, at) + junk[rnd.Next(junk.Length)] + line.Substring(at + 1);
+                }
+                var p = line.Split('\t');
+                foreach (var part in p)
+                {
+                    DateTime t; var want = slow(part);
+                    if (SessionFormat.TryParseTime(part, out t) != want.HasValue || (want.HasValue && t != want.Value)) times++;
+                }
+                bool closed = p.Length == 4 && p[0].Length == 1 && "ARPU".IndexOf(p[0][0]) >= 0 && slow(p[1]).HasValue && slow(p[2]).HasValue;
+                char kind; DateTime start, end; string app;
+                bool got = SessionFormat.TryReadClosed(line, out kind, out start, out end, out app);
+                if (got) read++;
+                if (got != closed || (got && (kind != p[0][0] || start != slow(p[1]) || end != slow(p[2]) || app != p[3]))) lines++;
+            }
+            True("시각 판정이 같다 (다른 것 " + times + "개)", times == 0);
+            True("줄 판정과 값이 같다 (다른 것 " + lines + "개, 읽은 줄 " + read + "개)", lines == 0 && read > 5000);
+        }
+
+        /// <summary>앱 이름의 &amp;가 단축키 표시로 읽혀 사라지지 않는지, 저장에 실패하면 알리는지.</summary>
+        static void T77_AmpersandAndSaveFailure()
+        {
+            True("트레이 메뉴 글자의 & 두 번", Tray.MenuText("기록 중: A & B") == "기록 중: A && B");
+            using (var d = new Ui.NameDialog(Ui.Theme.Light(), "이름 바꾸기", "표시할 이름", "x", "A & B"))
+            {
+                System.Windows.Forms.Label found = null;
+                Action<System.Windows.Forms.Control> look = null;
+                look = c => { var l = c as System.Windows.Forms.Label; if (l != null && l.Text.Contains("A & B")) found = l; foreach (System.Windows.Forms.Control k in c.Controls) look(k); };
+                look(d);
+                True("이름 창의 원래 이름에 &가 보인다", found != null && !found.UseMnemonic);
+            }
+
+            string told = null;
+            True("저장에 성공하면 알리지 않는다", Ui.SafeSave.Run(() => { }, m => told = m) && told == null);
+            string dir = NewDir();
+            File.WriteAllText(Path.Combine(dir, "settings.ini"), "idleMinutes=5\r\n");
+            var settings = new Settings(dir);
+            using (new FileStream(Path.Combine(dir, "settings.ini"), FileMode.Open, FileAccess.Read, FileShare.None))   // 다른 프로그램이 잡고 있다
+                True("저장에 실패하면 false와 이유", !Ui.SafeSave.Run(settings.Save, m => told = m) && told != null && told.Contains("settings.ini"));
         }
 
         sealed class TestHourlyChart : Ui.HourlyChart

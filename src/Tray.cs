@@ -63,6 +63,9 @@ namespace UsageTracker
 
         public void Remove() { var d = Data(""); Native.Shell_NotifyIcon(2 /*NIM_DELETE*/, ref d); }
 
+        /// <summary>메뉴는 &amp;를 단축키 표시로 읽어 지운다. 앱 이름의 &amp;는 두 번 써야 보인다.</summary>
+        internal static string MenuText(string s) { return s.Replace("&", "&&"); }
+
         /// <summary>오른쪽 클릭 메뉴를 띄우고 고른 명령을 돌려준다 (0 = 취소).</summary>
         public int ShowMenu(string status, bool paused, bool autoStart, bool autoStartAvailable, int errorCount)
         {
@@ -70,7 +73,7 @@ namespace UsageTracker
             IntPtr pauseMenu = Native.CreatePopupMenu();
             try
             {
-                Native.AppendMenu(menu, Native.MF_STRING | Native.MF_GRAYED, UIntPtr.Zero, status);
+                Native.AppendMenu(menu, Native.MF_STRING | Native.MF_GRAYED, UIntPtr.Zero, MenuText(status));
                 Native.AppendMenu(menu, Native.MF_SEPARATOR, UIntPtr.Zero, null);
                 Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)CmdOpen, "열기");
 
