@@ -13,12 +13,14 @@ namespace UsageTracker.Ui
             int view = -1; string select = null;
             bool settingsOnly = false, devMode = false, favOnly = false, updateCheck = false, manual = false, autoYes = false;
             string search = null;
+            bool procTab = false;
             foreach (var a in args)
             {
                 if (a.StartsWith("--view=")) { int v; if (int.TryParse(a.Substring(7), out v) && v >= 0 && v < 4) view = v; }
                 else if (a.StartsWith("--select=")) select = a.Substring(9);
                 else if (a == "--settings") settingsOnly = true;
                 else if (a == "--favonly") favOnly = true;
+                else if (a == "--tab=proc") procTab = true;
                 else if (a.StartsWith("--search=")) search = a.Substring(9);
                 else if (a.StartsWith("--theme=")) Theme.Forced = a.Substring(8);
                 else if (a.StartsWith("--data=") && a.Substring(7).Trim().Length > 0) devMode = true;
@@ -78,7 +80,7 @@ namespace UsageTracker.Ui
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += (s, e) => ErrorLog.Write("ui", e.Exception);
-                Application.Run(new MainForm(dataDir) { InitialView = view, InitialSelect = select, DevMode = devMode, InitialFavOnly = favOnly, InitialSearch = search });
+                Application.Run(new MainForm(dataDir) { InitialView = view, InitialSelect = select, DevMode = devMode, InitialFavOnly = favOnly, InitialSearch = search, InitialProc = procTab });
             }
             return 0;
         }

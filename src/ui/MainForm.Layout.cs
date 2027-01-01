@@ -11,24 +11,77 @@ namespace UsageTracker.Ui
     /// <summary>통계 창: 컨트롤 배치와 이벤트 연결.</summary>
     partial class MainForm
     {
+        TableLayoutPanel usageFilters;      // 사용 시간 탭의 검색·필터 줄
 
         void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12, 8, 12, 8), BackColor = theme.Back };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(12, 8, 12, 8), BackColor = theme.Back };
             rootLayout = root;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));   // 창 폭을 넘지 않게
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, ScalePx(200)));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));       // 프로세스 탭 (SwitchView)
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(root);
+            BuildViewTabs();
 
             BuildTopBar(root);
             BuildTimeline(root);
             BuildListAndDetail(root);
             BuildCharts(root);
             BuildBottomBar(root);
+        }
+
+        /// <summary>창 맨 위: 사용 시간 | 프로세스.</summary>
+        void BuildViewTabs()
+        {
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, WrapContents = false, Height = ScalePx(36), Padding = new Padding(ScalePx(8), 0, 0, 0), BackColor = theme.Back };
+            usageTab.Text = "사용 시간";
+            procTab.Text = "프로세스";
+            usageTab.Checked = true;
+            foreach (var t in new[] { usageTab, procTab })
+            {
+                t.Size = new Size(TextRenderer.MeasureText(t.Text, boldFont).Width + ScalePx(24), ScalePx(34));
+                t.Margin = new Padding(0, 0, ScalePx(4), 0);
+                bar.Controls.Add(t);
+            }
+            procTab.CheckedChanged += (s, e) => SwitchView(procTab.Checked);
+            Controls.Add(bar);
+        }
+
+        /// <summary>사용 시간 탭과 프로세스 탭을 바꾼다. 보던 기간은 그대로 두되, 프로세스에는 년 보기가 없어 월로 바꿔 보이고 돌아오면 되돌린다.</summary>
+        void SwitchView(bool toProc)
+        {
+            procMode = toProc;
+            SuspendLayout();
+            if (toProc && proc == null)
+            {
+                proc = new ProcessView(dataDir, theme, titleFont, boldFont);
+                rootLayout.Controls.Add(proc, 0, 4);
+                proc.Build();
+                proc.SetListFont(listFont, listBoldFont, images);
+                proc.TurnOn += TurnOnProcesses;
+                proc.SummaryChanged += () => { if (procMode) summary.Text = proc.Summary; };
+                Themer.Apply(proc, theme);
+            }
+            usageFilters.Visible = timeline.Visible = split.Visible = charts.Visible = !toProc;
+            if (proc != null) proc.Visible = toProc;
+            rootLayout.RowStyles[2] = toProc ? new RowStyle(SizeType.Absolute, 0) : new RowStyle(SizeType.Percent, 100);
+            rootLayout.RowStyles[4] = toProc ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, 0);
+            if (toProc) rootLayout.RowStyles[3].Height = 0;
+            bool was = loading;
+            loading = true;
+            try
+            {
+                if (toProc && period == Period.Year) { yearBeforeProc = true; tabs[(int)Period.Month].Checked = true; }
+                else if (!toProc && yearBeforeProc) { yearBeforeProc = false; if (period == Period.Month) tabs[(int)Period.Year].Checked = true; }
+            }
+            finally { loading = was; }
+            tabs[(int)Period.Year].Visible = !toProc;
+            ResumeLayout(true);
+            if (!loading) RefreshData();
         }
 
         void BuildTopBar(TableLayoutPanel root)
@@ -85,7 +138,7 @@ namespace UsageTracker.Ui
             top.Controls.Add(tabBar, 0, 0);
             // 둘째 줄: 검색·필터 (첫 줄에 두면 좁은 창에서 기간 이동 버튼이 밀려난다), 오른쪽 끝에 타임라인 "되돌리기".
             // 따로 칸으로 묶어 두 열에 걸친다: 위쪽 표의 왼쪽 열에 넣으면 그 열이 넓어져 첫 줄의 오늘·설정 단추가 밀려난다
-            var row2 = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            var row2 = usageFilters = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.Controls.Add(filterBar, 0, 0);
@@ -262,14 +315,9 @@ namespace UsageTracker.Ui
             list.ClientSizeChanged += (s, e) => FitNameColumnLater();   // 세로 스크롤바가 생기거나 없어질 때 (창 크기는 그대로)
             split.Panel1.Controls.Add(list);
 
-            detail.Dock = DockStyle.Fill;
-            detail.ColumnCount = 2;
-            detail.Padding = new Padding(16, 14, 12, 12);
-            detail.AutoScroll = true;
+            detail.Theme = theme;
             detail.BackColor = theme.Panel;
-            detail.Tag = "panel";
-            detail.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            detail.TitleFont = titleFont; detail.HeaderFont = boldFont;
             split.Panel2.Controls.Add(detail);
             root.Controls.Add(split, 0, 2);
         }
@@ -316,20 +364,15 @@ namespace UsageTracker.Ui
             bottom.Controls.Add(summary, 0, 0);
             bottom.Controls.Add(status, 1, 0);
             bottom.Controls.Add(errorLink, 2, 0);
-            root.Controls.Add(bottom, 0, 4);
+            root.Controls.Add(bottom, 0, 5);
         }
 
         void DrawHeader(object sender, DrawListViewColumnHeaderEventArgs e)
         {
-            using (var b = new SolidBrush(theme.Back)) e.Graphics.FillRectangle(b, e.Bounds);
-            using (var p = new Pen(theme.Border)) e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
-                        (e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left);
-            var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
             string text = e.Header.Text + (e.ColumnIndex == sortCol ? (sortAsc ? " ▲" : " ▼") : "");
             // 머리글도 목록 글자 크기(Ctrl+휠)를 따른다 (머리글 높이는 목록 글꼴에 맞춰 Windows가 바꾼다)
             Font f = e.ColumnIndex == sortCol ? (listBoldFont ?? boldFont) : (listFont ?? Font);
-            TextRenderer.DrawText(e.Graphics, text, f, r, theme.Subtle, flags);
+            ListPaint.Header(e, theme, text, f);
         }
 
         int StarWidth { get { return images.ImageSize.Width; } }
@@ -353,25 +396,14 @@ namespace UsageTracker.Ui
             return false;
         }
 
-        /// <summary>목록 줄 그리기: 테마 색 배경·선택 색, 첫 칸은 아이콘 + 이름. 글자는 한 줄(SingleLine)이라고 알려야 높이를 따로 재지 않는다.</summary>
+        /// <summary>목록 줄 그리기: 테마 색 배경·선택 색, 첫 칸은 아이콘 + 이름.</summary>
         void DrawRow(Graphics g, int index)
         {
-            const TextFormatFlags text = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            const TextFormatFlags text = ListPaint.Text;
             var item = list.Items[index];
             var row = (Row)item.Tag;
-            bool selected = item.Selected;
             var bounds = item.Bounds;
-            var cells = new Rectangle[list.Columns.Count];
-            int x = bounds.X;
-            for (int i = 0; i < cells.Length; i++) { cells[i] = new Rectangle(x, bounds.Y, list.Columns[i].Width, bounds.Height); x += cells[i].Width; }
-
-            Color back = theme.Back;
-            if (selected)
-                back = theme.Dark ? Color.FromArgb(list.Focused ? 0x24 : 0x33, list.Focused ? 0x4a : 0x33, list.Focused ? 0x7a : 0x31)
-                                  : (list.Focused ? Color.FromArgb(0xcc, 0xe0, 0xfa) : Color.FromArgb(0xe3, 0xe2, 0xdc));
-            using (var b = new SolidBrush(back)) g.FillRectangle(b, bounds.X, bounds.Y, x - bounds.X, bounds.Height);
-            // 선택한 줄은 왼쪽에 강조색 띠도 (배경색만으로는 약하다는 피드백)
-            if (selected) using (var b = new SolidBrush(theme.Accent)) g.FillRectangle(b, bounds.X, bounds.Y, ScalePx(3), bounds.Height);
+            var cells = ListPaint.Row(g, theme, list, item);
 
             int sz = images.ImageSize.Width, pad = ScalePx(4);
             var img = ListIcons.Get(row.Key, PathOf(row.Key));

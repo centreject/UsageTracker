@@ -330,13 +330,10 @@ namespace UsageTracker
 
         Prog ProgramOf(ProcSample s)
         {
-            string path = s.Path ?? source.PathOf(s.Pid), name = path != null ? ProcFiles.FileName(path) : string.IsNullOrEmpty(s.Name) ? "?" : s.Name;
-            // 실행 파일이 원래 없는 커널 프로세스(System, Registry, Memory Compression 등)는 하나로 묶는다. 이름은 꾸밀 수 있으므로 부모까지 본다
-            if (path == null && (s.Pid == 4 || s.ParentPid == 4)) { path = ProcFormat.KernelPath; name = ProcFormat.KernelName; }
-            string key = ProcProgram.KeyOf(name, path);
+            var id = ProcProgram.Identify(s, source.PathOf);
             Prog g;
-            if (!progs.TryGetValue(key, out g))
-                progs[key] = g = new Prog { Key = key, Name = name, Path = path ?? "", Excluded = excluded.Contains(key), Shell = AppResolver.IsShell(name) };
+            if (!progs.TryGetValue(id.Key, out g))
+                progs[id.Key] = g = new Prog { Key = id.Key, Name = id.Name, Path = id.Path, Excluded = excluded.Contains(id.Key), Shell = AppResolver.IsShell(id.Name) };
             return g;
         }
 

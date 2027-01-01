@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace UsageTracker.Ui
 {
-    /// <summary>설정 창: 자리 비움 기준, 자동 시작, 데이터 폴더, 전체 기록 초기화, 제거 준비.</summary>
+    /// <summary>설정 창: 자리 비움 기준, 자동 시작, 프로세스 기록, 데이터 폴더, 전체 기록 초기화, 제거 준비.</summary>
     sealed class SettingsForm : ThemedForm
     {
         readonly string dataDir;
@@ -18,6 +18,8 @@ namespace UsageTracker.Ui
         readonly CheckBox autoStart = new Themer.ThemedCheckBox { Text = "Windows 시작 시 실행", AutoSize = true };
         bool autoStartInitially;
         readonly CheckBox updateCheck = new Themer.ThemedCheckBox { Text = "새 버전 알림 (일주일에 한 번 확인)", AutoSize = true };
+        readonly CheckBox procMonitor = new Themer.ThemedCheckBox { Text = "프로세스 기록 (창이 없는 프로그램까지)", AutoSize = true };
+        readonly ComboBox procKeep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         List<string> excluded = new List<string>();
         bool excludeChanged;
         readonly ListBox excludeList = new ListBox { SelectionMode = SelectionMode.MultiExtended, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };
@@ -50,13 +52,19 @@ namespace UsageTracker.Ui
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             try { ownIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = ownIcon; } catch { }
 
-            var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(20, 16, 20, 16) };
+            // 두 단으로 나눈다: 한 줄로 늘어놓으면 배율을 키운 노트북 화면에서 아래의 저장 단추가 화면 밖으로 나간다
+            var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 16, 20, 16) };
+            var left = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
+            var right = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(UiScale.Px(this, 32), 0, 0, 0) };
             boldFont = new Font(Font, FontStyle.Bold);
 
-            BuildRecordSection(root, boldFont);
-            BuildUpdateSection(root, boldFont);
-            BuildExcludeSection(root, boldFont);
-            BuildDataSection(root, boldFont);
+            BuildRecordSection(left, boldFont);
+            BuildProcSection(left, boldFont);
+            BuildUpdateSection(left, boldFont);
+            BuildExcludeSection(right, boldFont);
+            BuildDataSection(right, boldFont);
+            root.Controls.Add(left, 0, 0);
+            root.Controls.Add(right, 1, 0);
             BuildButtons(root);
 
             Controls.Add(root);
@@ -98,6 +106,27 @@ namespace UsageTracker.Ui
             if (devMode) root.Controls.Add(Note("시험용 데이터 폴더로 실행 중이므로 자동 시작은 바꿀 수 없습니다."));
             else if (winOff && settings.AutoStart)
                 root.Controls.Add(Note("Windows 설정 → 앱 → 시작 앱에서 꺼 둔 상태입니다. 여기서 켜고 저장하면 다시 켜집니다."));
+        }
+
+        void BuildProcSection(TableLayoutPanel root, Font bold)
+        {
+            root.Controls.Add(Header("프로세스", bold));
+            procMonitor.Checked = settings.ProcMonitor;
+            root.Controls.Add(procMonitor);
+            var keepRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 2) };
+            keepRow.Controls.Add(new Label { Text = "자세한 기록 보관", AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
+            foreach (int m in Settings.KeepChoices) procKeep.Items.Add(m == 0 ? "영구" : m % 12 == 0 ? m / 12 + "년" : m + "개월");
+            procKeep.Width = UiScale.Px(this, 90);
+            procKeep.SelectedIndex = Array.IndexOf(Settings.KeepChoices, settings.ProcKeepMonths);
+            procKeep.Location = new Point(1, 1);
+            var frame = new Panel { Size = new Size(procKeep.Width + 2, procKeep.Height + 2), Tag = "frame" };      // 평면 콤보 상자에는 테두리가 없다
+            frame.Controls.Add(procKeep);
+            keepRow.Controls.Add(frame);
+            root.Controls.Add(keepRow);
+            long bytes = 0;
+            try { foreach (var f in Directory.GetFiles(dataDir, ProcFormat.AllFiles)) bytes += new FileInfo(f).Length; } catch (IOException) { }
+            root.Controls.Add(Note("통계 창의 프로세스 탭에서 봅니다. 기간이 지나면 1분마다의 기록만 지우고 1시간 요약은 계속 둡니다."
+                + (bytes == 0 ? "" : " 지금 " + (bytes / 1048576.0).ToString("0.0") + "MB를 씁니다.")));
         }
 
         void BuildUpdateSection(TableLayoutPanel root, Font bold)
@@ -185,7 +214,8 @@ namespace UsageTracker.Ui
             close.Click += (s, e) => Close();
             buttons.Controls.Add(close);
             buttons.Controls.Add(save);
-            root.Controls.Add(buttons);
+            root.Controls.Add(buttons, 0, 1);
+            root.SetColumnSpan(buttons, 2);
             AcceptButton = save;
             CancelButton = close;
         }
@@ -211,6 +241,9 @@ namespace UsageTracker.Ui
             settings.IdleMinutes = (int)idle.Value;
             if (!devMode) settings.AutoStart = autoStart.Checked;
             settings.UpdateCheck = updateCheck.Checked;
+            if (settings.ProcMonitor != procMonitor.Checked) DataChanged = true;      // 프로세스 탭의 안내가 바뀐다
+            settings.ProcMonitor = procMonitor.Checked;
+            settings.ProcKeepMonths = Settings.KeepChoices[procKeep.SelectedIndex];
             if (excluded.Count > 0)
             {
                 // 다른 창에서 그사이 더한 제외 앱은 지우지 않도록, 이 창에서 뺀 것만 빼서 저장
@@ -232,7 +265,7 @@ namespace UsageTracker.Ui
 
         void ResetAll()
         {
-            if (MessageBox.Show(this, "모든 사용 기록과 바꾼 이름·숨김·묶음을 지우시겠습니까?\n되돌릴 수 없습니다. 설정은 유지됩니다.",
+            if (MessageBox.Show(this, "모든 사용 기록과 프로세스 기록, 바꾼 이름·숨김·묶음을 지우시겠습니까?\n되돌릴 수 없습니다. 설정은 유지됩니다.",
                     "전체 기록 초기화", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try { DataMaintenance.Request(dataDir, DataMaintenance.OpReset, null); }
             catch (Exception ex)

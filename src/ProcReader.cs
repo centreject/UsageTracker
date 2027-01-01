@@ -281,7 +281,7 @@ namespace UsageTracker
             var on = new bool[DayMinutes];
             foreach (var r in p.Runs)
             {
-                int from = Math.Max(0, (int)Math.Floor((r.Start - Day).TotalMinutes));
+                int from = Math.Max(0, (int)Math.Floor((r.Start - Day).TotalMinutes) + 1);      // 시작한 뒤 처음 오는 1분 기록부터
                 int to = r.End == null ? partLast[r.Part] : Math.Min(DayMinutes - 1, (int)Math.Ceiling((r.End.Value - Day).TotalMinutes));
                 for (int m = from; m <= to; m++) on[m] = true;
             }

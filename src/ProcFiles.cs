@@ -15,8 +15,16 @@ namespace UsageTracker
         public bool Deleted;                  // 지운 번호 (다시 쓰지 않는다)
 
         /// <summary>같은 프로그램인지 가리는 값: 경로. 경로를 읽지 못한 것은 이름으로 묶되 경로가 있는 것과 섞지 않는다.</summary>
-        public string Key { get { return KeyOf(Name, Path); } }
-        public static string KeyOf(string name, string path) { return string.IsNullOrEmpty(path) ? "?" + name : path; }
+        public string Key { get { return Path.Length == 0 ? "?" + Name : Path; } }
+
+        /// <summary>프로세스가 어느 프로그램인지. 실행 파일이 원래 없는 커널 프로세스(System, Registry, Memory Compression 등)는 하나로 묶는다. 이름은 꾸밀 수 있으므로 부모까지 본다.</summary>
+        public static ProcProgram Identify(ProcSample s, Func<uint, string> pathOf)
+        {
+            string path = s.Path ?? pathOf(s.Pid);
+            if (path != null) return new ProcProgram { Name = ProcFiles.FileName(path), Path = path };
+            if (s.Pid == 4 || s.ParentPid == 4) return new ProcProgram { Name = ProcFormat.KernelName, Path = ProcFormat.KernelPath };
+            return new ProcProgram { Name = string.IsNullOrEmpty(s.Name) ? "?" : s.Name };
+        }
     }
 
     /// <summary>프로세스 기록 파일의 목록 읽기·앱 기록 삭제·전체 초기화.</summary>

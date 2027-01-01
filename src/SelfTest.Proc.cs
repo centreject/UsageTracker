@@ -408,6 +408,25 @@ namespace UsageTracker
             ProcCleaner.Run(dir, env.Now());
             True("이미 계산한 날은 다시 적지 않음", File.ReadAllText(idle) == first);
 
+            // 통계 창의 일·주·월 보기: 끝난 날(계산해 둔 값)과 오늘(1분 기록)을 합친다
+            int mid = ProcId(dir, @"C:\a\miner.exe");
+            Func<Ui.Period, DateTime, DateTime, Ui.ProcReport> report = (p, from, to) => Ui.ProcReport.Load(dir, p, from, to, env.Now(), false, 5);
+            var day = report(Ui.Period.Day, day1, day2); var week = report(Ui.Period.Week, day1.AddDays(-1), day1.AddDays(6)); var month = report(Ui.Period.Month, new DateTime(2026, 3, 1), new DateTime(2026, 4, 1));
+            int cores = Environment.ProcessorCount;
+            Near("일 보기: PC 전체 기준의 자리 비움 중 CPU", (miner.Hours[21].Away + miner.Hours[22].Away + miner.Hours[23].Away) / cores, day.Programs[mid].Total.Away, 0.1);
+            True("일 보기에는 1분 기록과 실행 기록이 있음", day.Day != null && day.Programs[mid].Day.Runs.Count == 1 && day.Pc[21].Minutes == 60);
+            Near("주 보기는 날과 시간마다", day.Programs[mid].Slots[21].Away, week.Programs[mid].Slots[24 + 21].Away, 0.02);
+            Near("월 보기는 날마다", day.Programs[mid].Total.Cpu, month.Programs[mid].Slots[9].Cpu, 0.1);
+            Near("오늘은 1분 기록에서", report(Ui.Period.Day, day2, day2.AddDays(1)).Programs[ProcId(dir, @"C:\a\front.exe")].Total.Cpu, week.Programs[ProcId(dir, @"C:\a\front.exe")].Slots[48].Cpu, 0.02);
+            Near("PC 전체: 주 보기", day.Pc[21].AwayCpu, week.Pc[24 + 21].AwayCpu, 0.1);
+            Near("PC 전체: 월 보기는 그날 자리 비움 중 평균", 48, month.Pc[9].AwayCpu, 2);
+            True("주 보기의 실행 기록은 부모마다 횟수와 마지막 날", week.Programs[mid].Starts.Count == 1 && week.Programs[mid].Starts[0].Count == 1 && week.Programs[mid].Starts[0].Last == day1);
+            True("그래프 눈금 끝", Ui.ProcChart.NiceTop(38) == 50 && Ui.ProcChart.NiceTop(0.3) == 0.5 && Ui.ProcChart.NiceTop(100) == 100 && Ui.ProcChart.NiceTime(70) == 120 && Ui.ProcChart.NiceTime(90000) == 108000 && Ui.ProcChart.NiceRam(3900) == 5 * 1024);
+            File.Move(ProcFormat.DayFile(dir, day1), ProcFormat.DayFile(dir, day1) + ".x");
+            var old = report(Ui.Period.Day, day1, day2);
+            True("1분 기록이 지워진 날도 1시간 요약은 보임", old.Day == null && old.Programs[mid].Day == null && Math.Abs(old.Programs[mid].Total.Away - day.Programs[mid].Total.Away) < 0.1 && old.Pc[21].Minutes == 60);
+            File.Move(ProcFormat.DayFile(dir, day1) + ".x", ProcFormat.DayFile(dir, day1));
+
             var settings = new Settings(dir) { ProcKeepMonths = 1 }; settings.Save();
             ProcCleaner.Run(dir, day1.AddDays(25));
             True("보관 기간 안의 기록은 남고 밀린 날도 계산함", File.Exists(ProcFormat.DayFile(dir, day1)) && ProcIdle.DoneDays(dir, day1).Count == 2);
@@ -534,6 +553,36 @@ namespace UsageTracker
                 if (kv.Value > total + 1) no("실제보다 많이 씀: " + kv.Key + " " + kv.Value.ToString("0.0") + " > " + total.ToString("0.0"));
                 if (calm && kv.Value < total - missed - 1) no("쓴 CPU가 빠짐: " + kv.Key + " " + kv.Value.ToString("0.0") + " < " + total.ToString("0.0") + " - " + missed.ToString("0.0"));
             }
+        }
+
+        static void T89_ProcView()
+        {
+            string dir = NewDir(), exe = Path.Combine(dir, "a.exe");
+            string system = Path.Combine(Environment.SystemDirectory, "ntdll.dll"), notepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+            var store = new Ui.SignatureStore(dir);
+            var s = store.Get(system);
+            True("파일 안에 서명이 있는 Windows 파일: " + s.Text, s.State == Ui.SignatureInfo.Kind.Valid && s.Signer.StartsWith("Microsoft"));
+            if (File.Exists(notepad)) True("카탈로그로 서명된 파일: " + store.Get(notepad).Text, store.Get(notepad).State == Ui.SignatureInfo.Kind.Valid && store.Get(notepad).Signer.StartsWith("Microsoft"));
+            File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, exe);
+            True("서명하지 않은 파일: " + store.Get(exe).Text, store.Get(exe).State == Ui.SignatureInfo.Kind.None);
+            var bytes = File.ReadAllBytes(system);
+            bytes[bytes.Length / 3] ^= 0x55;
+            File.WriteAllBytes(exe, bytes);
+            File.SetLastWriteTimeUtc(exe, DateTime.UtcNow.AddMinutes(1));
+            True("파일이 바뀌면 다시 확인하고, 서명한 뒤 고친 파일은 올바르지 않음: " + store.Get(exe).Text, store.Get(exe).State == Ui.SignatureInfo.Kind.Invalid);
+            True("없는 파일", store.Get(Path.Combine(dir, "none.exe")).State == Ui.SignatureInfo.Kind.NoFile);
+            string saved = File.ReadAllText(Path.Combine(dir, ProcFormat.SigFile));
+            True("결과를 적어 둠", saved.Contains(system + "\t") && saved.Contains(exe + "\t"));
+            var again = new Ui.SignatureStore(dir);
+            File.WriteAllText(Path.Combine(dir, ProcFormat.SigFile), saved.Replace("\t1\tMicrosoft", "\t1\tStored"));
+            True("적어 둔 결과를 씀: " + again.Get(system).Text, again.Get(system).Signer.StartsWith("Stored"));
+
+            Same("CPU 시간 표기", "– / 0.1초 미만 / 0.4초 / 9.9초 / 10초 / 2분 5초 / 1시간 1분", string.Join(" / ", Array.ConvertAll(new[] { 0, 0.03, 0.4, 9.94, 9.96, 125, 3661 }, v => Ui.ProcessView.CpuTime(v))));
+            Same("비율 표기", "– / 0.0% / 0.1% 미만 / 0.1% / 100.0%", string.Join(" / ", Array.ConvertAll(new[] { double.NaN, 0, 0.04, 0.05, 100 }, v => Ui.ProcessView.Percent(v))));
+            Same("메모리 표기", "1 MB 미만 / 999 MB / 1.0 GB / 3.9 GB", string.Join(" / ", Array.ConvertAll(new[] { 0.5, 999, 1000, 4000.0 }, v => Ui.ProcessView.Ram(v))));
+            var live = Ui.ProcLive.Read();
+            True("지금 돌고 있는 프로그램에 이 프로그램이 있음", live.ContainsKey(Process.GetCurrentProcess().MainModule.FileName));
+            True("커널 프로세스는 하나로", live.ContainsKey(ProcFormat.KernelPath) && !live.ContainsKey("?System") && !live.ContainsKey("?Registry"));
         }
 
         static void T87_ProcRealSource()

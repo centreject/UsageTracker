@@ -83,6 +83,13 @@ namespace UsageTracker
         /// </summary>
         public static void Request(string dir, int op, ICollection<string> ids)
         {
+            RequestNow(dir, op, ids);
+            // 기록 모드가 처리했으면 기록 모드가 띄운다
+            if (RecorderLink.Find(dir) == IntPtr.Zero && ProcFiles.PurgePending(dir)) Program.StartClean(dir, System.Reflection.Assembly.GetExecutingAssembly().Location, true);
+        }
+
+        static void RequestNow(string dir, int op, ICollection<string> ids)
+        {
             if (RecorderLink.Find(dir) != IntPtr.Zero)
             {
                 if (RecorderLink.SendData(dir, op, ids)) return;   // 기록 모드가 처리함

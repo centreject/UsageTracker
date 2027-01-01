@@ -147,6 +147,7 @@ namespace UsageTracker
                 { "T86 프로세스 기록 정리: 자리 비움 중 값, 보관 기간", T86_ProcClean },
                 { "T87 실제 프로세스·GPU 읽기", T87_ProcRealSource },
                 { "T88 무작위 프로세스: 실제로 일어난 일과 같음", T88_ProcRandom },
+                { "T89 서명 확인, 프로세스 탭의 숫자 표기와 지금 상태", T89_ProcView },
             };
             if (seedsArg != null)
             {

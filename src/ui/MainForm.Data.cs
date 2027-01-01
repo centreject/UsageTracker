@@ -105,6 +105,36 @@ namespace UsageTracker.Ui
             // 지난 기간은 이미 파일에 있으므로 실행 중인지만 본다: ◀로 넘길 때마다 디스크에 쓰지 않게
             recorderAlive = to > now ? Recorder.RequestFlush() : Recorder.IsRunning();
             flushedForView = to > now && recorderAlive;
+            bool read = procMode ? RefreshProcesses(from, to, now) : RefreshUsage(from, to, now);
+            if (read) status.Text = recorderAlive ? "● 기록 중 · " + now.ToString("HH:mm") + " 기준" : "○ 기록 꺼짐";
+            warnBand.Visible = !recorderAlive;   // 꺼져 있으면 위쪽 경고 띠에 [기록 시작]
+            int errors = TodayErrorCount();
+            errorLink.Visible = errors > 0;
+            errorLink.Text = "오류 " + errors + "건";
+            if (!procMode) OnSelection();
+        }
+
+        /// <summary>프로세스 탭을 다시 읽는다. 읽지 못했으면 이유를 상태 줄에 적고 false.</summary>
+        bool RefreshProcesses(DateTime from, DateTime to, DateTime now)
+        {
+            try { proc.RefreshData(period, from, to, now, recorderAlive); }
+            catch (Exception ex) { ErrorLog.Write("proc-view", ex); status.Text = "프로세스 기록을 읽지 못했습니다: " + ex.Message; return false; }
+            summary.Text = proc.Summary;
+            return true;
+        }
+
+        /// <summary>"기록 켜기": 설정을 저장하고 기록 프로그램에 알린다. 처음 한 번의 기록은 바로 남는다.</summary>
+        void TurnOnProcesses()
+        {
+            var s = new Settings(dataDir) { ProcMonitor = true };
+            if (!Save(s.Save)) return;
+            Recorder.Send(Tray.CmdReloadSettings);
+            RefreshData();
+        }
+
+        /// <summary>사용 시간 탭을 다시 읽는다. 읽지 못했으면 이유를 상태 줄에 적고 false.</summary>
+        bool RefreshUsage(DateTime from, DateTime to, DateTime now)
+        {
             appStatCache.Clear();
             catalog = new AppCatalog(dataDir);
             colorIndex.Sync(catalog);
@@ -157,13 +187,7 @@ namespace UsageTracker.Ui
             summary.Text = "PC 켜짐 " + Fmt.Short(sum.PcOn) + "   ·   실제 사용 " + Fmt.Short(sum.PcUsed)
                 + "   ·   앱 활성 합계 " + Fmt.Short(total) + "   ·   앱 " + appCount + "개"
                 + (hiddenInPeriod.Count > 0 ? "   ·   숨김 " + hiddenInPeriod.Count + "개" : "");
-            if (!readFailed)
-                status.Text = recorderAlive ? "● 기록 중 · " + now.ToString("HH:mm") + " 기준" : "○ 기록 꺼짐";
-            warnBand.Visible = !recorderAlive;   // 꺼져 있으면 위쪽 경고 띠에 [기록 시작]
-            int errors = TodayErrorCount();
-            errorLink.Visible = errors > 0;
-            errorLink.Text = "오류 " + errors + "건";
-            OnSelection();
+            return !readFailed;
         }
 
         void Populate(List<string> keep)

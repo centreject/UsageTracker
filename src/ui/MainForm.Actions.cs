@@ -144,7 +144,8 @@ namespace UsageTracker.Ui
             var ids = ExpandToAppIds(keys);
             string what = picked.Count == 1 && picked[0] == HiddenKey ? "숨긴 앱 " + keys.Count + "개"
                         : keys.Count == 1 ? "'" + catalog.DisplayName(keys[0]) + "'" : "선택한 " + keys.Count + "개 항목";
-            if (RunModal(() => MessageBox.Show(this, what + "의 모든 기간 사용 기록을 지우시겠습니까?\n되돌릴 수 없습니다. 앱은 앞으로도 계속 기록됩니다.",
+            string also = File.Exists(Path.Combine(dataDir, ProcFormat.ListFile)) ? "같은 실행 파일의 프로세스 기록도 함께 지웁니다.\n" : "";
+            if (RunModal(() => MessageBox.Show(this, what + "의 모든 기간 사용 기록을 지우시겠습니까?\n" + also + "되돌릴 수 없습니다. 앱은 앞으로도 계속 기록됩니다.",
                     "기록 삭제", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)) != DialogResult.Yes) return;
             try { DataMaintenance.Request(dataDir, DataMaintenance.OpDelete, ids); }
             catch (Exception ex) { RunModal(() => MessageBox.Show(this, "기록을 지우지 못했습니다: " + ex.Message, "기록 삭제")); }
@@ -264,7 +265,7 @@ namespace UsageTracker.Ui
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (e.KeyCode == Keys.F5) { RefreshData(); e.Handled = true; }
-            else if (e.Control && e.KeyCode == Keys.F) { searchBox.Focus(); searchBox.SelectAll(); e.Handled = true; }
+            else if (e.Control && e.KeyCode == Keys.F) { if (procMode) proc.FocusSearch(); else { searchBox.Focus(); searchBox.SelectAll(); } e.Handled = true; }
             else if (e.KeyCode == Keys.F2 && list.Focused) { Rename(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Left) { MovePeriod(-1); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Right) { MovePeriod(1); e.Handled = true; }

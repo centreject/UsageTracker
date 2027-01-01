@@ -7,7 +7,8 @@ using System.Windows.Forms;
 namespace UsageTracker.Ui
 {
     /// <summary>
-    /// 화면 모드 메인 창. 위에서부터: 기간 탭·이동 / 타임라인(일 탭만) / 목록 + 상세 / 시간대별 그래프 / 요약.
+    /// 화면 모드 메인 창. 맨 위에서 사용 시간과 프로세스(ProcessView)를 바꾼다. 기간 탭·이동과 맨 아래 상태 줄은 두 탭이 함께 쓴다.
+    /// 사용 시간 탭은 위에서부터: 기간 탭·이동 / 타임라인(일 탭만) / 목록 + 상세 / 시간대별 그래프 / 요약.
     /// </summary>
     sealed partial class MainForm : ThemedForm
     {
@@ -60,13 +61,16 @@ namespace UsageTracker.Ui
 
         // 컨트롤
         TableLayoutPanel rootLayout;
+        readonly RadioButton usageTab = new Themer.ViewTab(), procTab = new Themer.ViewTab();
+        ProcessView proc;         // 프로세스 탭 (처음 열 때 만든다)
+        bool procMode, yearBeforeProc;
         readonly RadioButton[] tabs = new RadioButton[4];
         readonly Button prevBtn = new Themer.FlatButton(), nextBtn = new Themer.FlatButton(), todayBtn = new Themer.FlatButton();
         readonly Label periodLabel = new Label();
         readonly TimelineControl timeline = new TimelineControl();
         readonly AppListView list = new AppListView();
         readonly SplitContainer split = new SplitContainer();
-        readonly TableLayoutPanel detail = new TableLayoutPanel();
+        readonly DetailPanel detail = new DetailPanel();
         readonly HourlyChart hourly = new HourlyChart();
         readonly HourlyChart trend = new HourlyChart();      // 주·월·년의 날짜별(월별) 추이
         readonly TableLayoutPanel charts = new TableLayoutPanel();
@@ -91,6 +95,7 @@ namespace UsageTracker.Ui
         public string InitialSelect;
         public bool InitialFavOnly;   // --favonly (화면 확인용)
         public string InitialSearch;  // --search= (화면 확인용)
+        public bool InitialProc;      // --tab=proc (화면 확인용)
 
         public MainForm(string dataDir)
         {
@@ -139,7 +144,6 @@ namespace UsageTracker.Ui
             {
                 Microsoft.Win32.SystemEvents.UserPreferenceChanged -= onPref;
                 refreshTimer.Dispose();
-                detailTip.Dispose();
                 images.Dispose();
                 menu.Dispose();
                 if (icons != null) icons.Dispose();
@@ -195,6 +199,7 @@ namespace UsageTracker.Ui
                     int view = InitialView >= 0 ? InitialView : prefs.Period;
                     if (view > 0 && view < 4) tabs[view].Checked = true;
                     if (InitialSearch != null) searchBox.Text = InitialSearch;
+                    if (InitialProc) procTab.Checked = true;
                 }
                 finally { loading = false; }
                 RefreshData();
@@ -210,7 +215,7 @@ namespace UsageTracker.Ui
             prefs.X = b.X; prefs.Y = b.Y; prefs.W = b.Width; prefs.H = b.Height;
             prefs.Maximized = WindowState == FormWindowState.Maximized;
             prefs.Split = split.SplitterDistance;
-            prefs.Period = (int)period;
+            prefs.Period = (int)(yearBeforeProc && procMode ? Period.Year : period);
             prefs.SortCol = sortCol;
             prefs.SortAsc = sortAsc;
             prefs.ShowHidden = showHidden;
@@ -231,9 +236,10 @@ namespace UsageTracker.Ui
             titleFont = new Font(Font.FontFamily, Font.Size * 1.5f, FontStyle.Bold);
             boldFont = new Font(Font, FontStyle.Bold);
             periodLabel.Font = boldFont;
+            detail.TitleFont = titleFont; detail.HeaderFont = boldFont;
             ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
             if (rootLayout != null && rootLayout.RowStyles.Count > 3)
-                rootLayout.RowStyles[3].Height = (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
+                rootLayout.RowStyles[3].Height = procMode ? 0 : (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
             fittingColumns = true;
             try
             {
@@ -247,6 +253,7 @@ namespace UsageTracker.Ui
             icons = new IconCache(baseIconSize, iconStore);
             ApplyListIcons();
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
+            if (proc != null) proc.Rescale(r, titleFont, boldFont);
             RefreshData();
             if (oldIcons != null) oldIcons.Dispose();
             if (oldTitle != null) oldTitle.Dispose();
@@ -287,6 +294,7 @@ namespace UsageTracker.Ui
             listFont = new Font(Font.FontFamily, Font.Size * listZoom / 100f, Font.Style);
             listBoldFont = new Font(listFont, FontStyle.Bold);
             list.Font = listFont;
+            if (proc != null) proc.SetListFont(listFont, listBoldFont, images);
             ratioTextWidth = 0;
             if (list.IsHandleCreated) list.Invalidate(true);   // 머리글도 다시 그린다
             if (old != null) old.Dispose();
