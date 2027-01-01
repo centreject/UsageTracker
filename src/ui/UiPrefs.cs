@@ -16,6 +16,8 @@ namespace UsageTracker.Ui
         public bool Maximized, SortAsc, ShowHidden, FavOnly, ShowRunning;
         /// <summary>앱 목록 글자 크기(%). Ctrl+휠로 바꾼다.</summary>
         public int ListZoom = 100;
+        /// <summary>창 크기와 나눈 경계를 잰 배율. 적혀 있지 않으면 100%: 1.0.2까지는 화면 배율이 얼마든 창을 100% 크기로 그렸다.</summary>
+        public int Dpi = 96;
 
         public const int MinZoom = 80, MaxZoom = 200, ZoomStep = 10;
 
@@ -49,6 +51,7 @@ namespace UsageTracker.Ui
                 p.FavOnly = Int(d, "favOnly", 0) == 1;
                 p.ShowRunning = Int(d, "showRunning", 0) == 1;
                 p.ListZoom = ClampZoom(Int(d, "listZoom", 100));
+                p.Dpi = Math.Max(48, Math.Min(960, Int(d, "dpi", 96)));
             }
             catch { }
             return p;
@@ -71,6 +74,7 @@ namespace UsageTracker.Ui
                 add("sortCol", SortCol); add("sortAsc", SortAsc ? 1 : 0);
                 add("showHidden", ShowHidden ? 1 : 0); add("favOnly", FavOnly ? 1 : 0); add("showRunning", ShowRunning ? 1 : 0);
                 add("listZoom", ListZoom);
+                add("dpi", Dpi);
                 AtomicFile.WriteAllText(PathOf(dataDir), sb.ToString());
             }
             catch (Exception ex) { ErrorLog.Write("ui-prefs", ex); }

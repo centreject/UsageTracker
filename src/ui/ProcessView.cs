@@ -56,7 +56,7 @@ namespace UsageTracker.Ui
         readonly CheckBox awayBox = new Themer.ThemedCheckBox { Text = "자리 비움 중만", AutoSize = true };
         readonly CheckBox newBox = new Themer.ThemedCheckBox { Text = "처음 보는 것만", AutoSize = true };
         readonly AppListView list = new AppListView();
-        readonly SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 1 };
+        readonly ThinSplit split = new ThinSplit();
         readonly DetailPanel detail = new DetailPanel();
         readonly ProcChart pcChart = new ProcChart { Dock = DockStyle.Fill }, cpuChart = new ProcChart { Dock = DockStyle.Fill }, ramChart = new ProcChart { Dock = DockStyle.Fill };
         readonly ToolTip tips = new ToolTip { AutoPopDelay = 15000 };
@@ -100,6 +100,7 @@ namespace UsageTracker.Ui
             content.Controls.Add(pcChart, 0, 2);
             BuildList();
             var charts = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            charts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             cpuChart.Margin = new Padding(0, 0, 8, 0);
@@ -175,6 +176,9 @@ namespace UsageTracker.Ui
             foreach (var l in introTitles) l.Font = title;
             foreach (var l in introHeaders) l.Font = header;
             for (int i = 0; i < columnWidth.Length; i++) columnWidth[i] *= ratio;
+            FitCharts();
+            if (splitMoved) split.SetRight((int)Math.Round(split.Panel2.Width * ratio));
+            FitDetail();
             FitNameColumn();
         }
 

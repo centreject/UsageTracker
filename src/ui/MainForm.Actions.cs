@@ -295,6 +295,7 @@ namespace UsageTracker.Ui
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            if (WindowState == FormWindowState.Normal) normalDpi = DeviceDpi;
             if (!refreshSkipped || WindowState == FormWindowState.Minimized) return;
             refreshSkipped = false;
             BeginInvoke((Action)RefreshIfCurrent);

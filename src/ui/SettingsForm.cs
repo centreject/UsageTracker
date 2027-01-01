@@ -53,9 +53,9 @@ namespace UsageTracker.Ui
             try { ownIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = ownIcon; } catch { }
 
             // 두 단으로 나눈다: 한 줄로 늘어놓으면 배율을 키운 노트북 화면에서 아래의 저장 단추가 화면 밖으로 나간다
-            var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 16, 20, 16) };
-            var left = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
-            var right = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(UiScale.Px(this, 32), 0, 0, 0) };
+            var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 16, 20, 16) };
+            var left = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = Padding.Empty };
+            var right = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(UiScale.Px(this, 32), 0, 0, 0) };
             boldFont = new Font(Font, FontStyle.Bold);
 
             BuildRecordSection(left, boldFont);
