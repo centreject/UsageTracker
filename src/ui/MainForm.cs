@@ -106,7 +106,7 @@ namespace UsageTracker.Ui
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(ScalePx(1080), ScalePx(760));
-            MinimumSize = new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(560), 680));
+            MinimumSize = new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(596), 716));
             BackColor = theme.Back;
             ForeColor = theme.Text;
             KeyPreview = true;

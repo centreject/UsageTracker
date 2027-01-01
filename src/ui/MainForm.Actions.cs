@@ -233,7 +233,8 @@ namespace UsageTracker.Ui
 
         void FitNameColumn()
         {
-            if (list.Columns.Count < 4 || list.ClientSize.Width <= 0) return;
+            // 줄 하나도 들어가지 않는 높이에서는 맞추지 않는다: 세로 스크롤바가 생겼다 없어졌다 하며 끝없이 되풀이될 수 있다
+            if (list.Columns.Count < 4 || list.ClientSize.Width <= 0 || list.ClientSize.Height < ScalePx(48)) return;
             // 가로 스크롤바를 숨기므로 좁은 창에서도 오른쪽 열이 화면 밖으로 밀리지 않게 한다:
             // 이름 열을 최소 폭까지 줄이고, 그래도 모자라면 비율 열(막대)을 숫자 자리만 남기고 줄인다. 넓어지면 원래 너비로
             int avail = list.ClientSize.Width - 4;

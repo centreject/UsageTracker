@@ -116,16 +116,24 @@ namespace UsageTracker.Ui
 
         int S(int px) { return UiScale.Px(this, px); }
 
-        const int MinChart = 88, MaxChart = 150;
+        const int MinChart = 88, MaxChart = 150, MinList = 140;
 
-        /// <summary>그래프 높이와 상세 패널 폭을 창 크기에 맞춘다: 작은 창에서 목록 자리가 없어지지 않게. 경계를 직접 끌었으면 폭은 그대로 둔다.</summary>
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            FitCharts();
+            FitDetail();
+        }
+
+        /// <summary>그래프 높이를 창 높이에 맞춘다. 낮은 창에서는 목록 자리를 남기려고 아래 그래프부터 감춘다.</summary>
+        void FitCharts()
+        {
             if (content.RowStyles.Count < 5 || Height == 0) return;
             int h = Math.Max(S(MinChart), Math.Min(S(MaxChart), Height * 21 / 100));
-            if ((int)content.RowStyles[2].Height != h) content.RowStyles[2].Height = content.RowStyles[4].Height = h;
-            FitDetail();
+            int room = Height - S(44) - (notice.Visible ? S(48) : 0) - S(MinList);      // 필터 줄과 안내 띠, 목록
+            int pcHeight = room >= h ? h : 0, programHeight = room >= 2 * h ? h : 0;
+            if ((int)content.RowStyles[2].Height != pcHeight) content.RowStyles[2].Height = pcHeight;
+            if ((int)content.RowStyles[4].Height != programHeight) content.RowStyles[4].Height = programHeight;
         }
 
         bool splitMoved;
@@ -259,7 +267,6 @@ namespace UsageTracker.Ui
                 FitNameColumn();
             };
             list.Resize += (s, e) => FitNameColumn();
-            list.ClientSizeChanged += (s, e) => { if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) FitNameColumn(); })); };      // 세로 스크롤바가 생기거나 없어질 때
             list.SelectedIndexChanged += (s, e) => { if (!filling) ShowSelectedLater(); };
             ListPaint.ZoomOnWheel(list, steps => { if (Zoom != null) Zoom(steps); });
             new ListFiller(list, () => theme.Back);
@@ -283,25 +290,29 @@ namespace UsageTracker.Ui
         double[] columnWidth;      // 이름을 뺀 열의 원래 너비 (목록 글자 크기 100%일 때)
         double FontZoom { get { return listFont == null ? 1 : listFont.Size / Font.Size; } }
 
-        /// <summary>이름 열을 남는 폭에 맞춘다 (가로 스크롤바는 쓰지 않는다). 이름이 너무 좁아지면 오른쪽 열부터 숨긴다: 숨긴 값은 상세 정보에 나온다.</summary>
+        /// <summary>
+        /// 이름 열을 남는 폭에 맞춘다 (가로 스크롤바는 쓰지 않는다). 이름이 너무 좁아지면 오른쪽 열부터 숨긴다: 숨긴 값은 상세 정보에 나온다.
+        /// 세로 스크롤바 자리는 늘 비워 둔다: 있고 없고에 따라 폭을 바꾸면, 목록이 아주 낮을 때 스크롤바가 생겼다 없어졌다 하며 끝없이 되풀이된다.
+        /// </summary>
         void FitNameColumn()
         {
-            if (fitting || columnWidth == null || list.Columns.Count < columnWidth.Length || list.ClientSize.Width <= 0) return;
+            if (fitting || columnWidth == null || list.Columns.Count < columnWidth.Length || list.Width <= 0) return;
             double z = FontZoom;
-            int room = list.ClientSize.Width - 4, shown = columnWidth.Length;
+            int room = list.Width - SystemInformation.VerticalScrollBarWidth - 4, shown = columnWidth.Length;
             Func<int, int> width = i => (int)Math.Round(columnWidth[i] * z);
             Func<int> name = () => { int w = room; for (int i = 0; i < shown; i++) w -= width(i); return w; };
             while (shown > ColCpu && name() < S(150) * z) shown--;
+            var want = new int[columnWidth.Length];
+            bool same = true;
+            for (int i = 0; i < want.Length; i++)
+            {
+                want[i] = i == ColName ? Math.Max(S(90), name()) : i < shown ? width(i) : 0;
+                same &= list.Columns[i].Width == want[i];
+            }
+            if (same) return;
             fitting = true;
             list.BeginUpdate();      // 열 하나를 바꿀 때마다 목록 전체를 다시 그린다
-            try
-            {
-                for (int i = 0; i < columnWidth.Length; i++)
-                {
-                    int w = i == ColName ? Math.Max(S(90), name()) : i < shown ? width(i) : 0;
-                    if (list.Columns[i].Width != w) list.Columns[i].Width = w;
-                }
-            }
+            try { for (int i = 0; i < want.Length; i++) if (list.Columns[i].Width != want[i]) list.Columns[i].Width = want[i]; }
             finally { list.EndUpdate(); fitting = false; }
         }
 
@@ -336,6 +347,7 @@ namespace UsageTracker.Ui
             Summary = "";
             if (intro.Visible) return;
             notice.Visible = !on;
+            FitCharts();
             report = ProcReport.Load(dataDir, period, from, to, now, recorderAlive, idleMinutes);
             live = ProcLive.Read();
             Populate();
