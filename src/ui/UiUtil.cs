@@ -95,21 +95,40 @@ namespace UsageTracker.Ui
         }
     }
 
-    /// <summary>목록과 상세 패널을 나누는 1픽셀 경계. 창 크기가 바뀌면 왼쪽만 넓어진다.</summary>
+    /// <summary>목록과 상세 패널을 나누는 1픽셀 경계. 창 크기가 바뀌면 왼쪽만 넓어지고, 오른쪽은 정한 폭을 지키며 배율만 따라간다.</summary>
     sealed class ThinSplit : SplitContainer
     {
-        public ThinSplit() { Dock = DockStyle.Fill; FixedPanel = FixedPanel.Panel2; SplitterWidth = 1; }
+        int right;      // 정한 폭. 창을 최소화하거나 아주 줄여 자리가 없던 동안에도 기억한다
+        bool dragging;
 
-        /// <summary>WinForms는 경계 폭도 배율대로 줄이는데, 1픽셀은 절반이면 0이 되어 오류를 내고 창이 반쯤 맞춰진 채 남는다 (200% → 100%).</summary>
+        public ThinSplit()
+        {
+            Dock = DockStyle.Fill; FixedPanel = FixedPanel.Panel2; SplitterWidth = 1;
+            SplitterMoving += (s, e) => dragging = true;      // 직접 끌 때만 온다
+            SplitterMoved += (s, e) => { if (dragging) right = Panel2.Width; dragging = false; };
+        }
+
+        public void SetRight(int width)
+        {
+            right = width;
+            if (Width > Panel1MinSize + Panel2MinSize + SplitterWidth) SplitterDistance = Math.Max(Panel1MinSize, Width - SplitterWidth - right);
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (right > 0 && Panel2.Width != right) SetRight(right);
+        }
+
+        /// <summary>WinForms는 오른쪽 폭을 그대로 두고 경계 폭만 배율대로 바꾼다. 1픽셀은 절반이면 0이 되어 오류를 내고 창이 반쯤 맞춰진 채 남는다 (200% → 100%).</summary>
         protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
         {
             SplitterWidth = 10;
             base.ScaleControl(factor, specified);
             SplitterWidth = 1;
+            // 한 번에 두 번 불리기도 한다 (폭을 맞출 때, 나머지를 맞출 때)
+            if (right > 0 && (specified & BoundsSpecified.Width) != 0) SetRight((int)Math.Round(right * factor.Width));
         }
-
-        /// <summary>오른쪽 칸의 폭을 정한다.</summary>
-        public void SetRight(int width) { SplitterDistance = Math.Max(Panel1MinSize, Width - SplitterWidth - width); }
     }
 
     /// <summary>컨트롤 다시 그리기를 잠시 멈췄다 한 번에 그린다 (자식 컨트롤을 지우고 새로 만드는 동안 깜빡이지 않게).</summary>

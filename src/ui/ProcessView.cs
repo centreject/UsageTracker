@@ -144,7 +144,7 @@ namespace UsageTracker.Ui
         void FitDetail()
         {
             int detailWidth = Math.Max(S(230), Math.Min(S(340), split.Width * 31 / 100));
-            if (!splitMoved && split.Width >= detailWidth + S(120)) split.SplitterDistance = split.Width - detailWidth;
+            if (!splitMoved && split.Width >= detailWidth + S(120)) split.SetRight(detailWidth);
         }
 
         public Theme Theme { get { return theme; } set { theme = value; } }
@@ -177,7 +177,6 @@ namespace UsageTracker.Ui
             foreach (var l in introHeaders) l.Font = header;
             for (int i = 0; i < columnWidth.Length; i++) columnWidth[i] *= ratio;
             FitCharts();
-            if (splitMoved) split.SetRight((int)Math.Round(split.Panel2.Width * ratio));
             FitDetail();
             FitNameColumn();
         }

@@ -189,7 +189,7 @@ namespace UsageTracker.Ui
                 {
                     int saved = FromSaved(prefs.Split);
                     int target = saved >= listMin && saved <= split.Width - detailMin ? saved : Math.Max(listMin, split.Width - detailW);
-                    split.SplitterDistance = Math.Max(25, Math.Min(split.Width - 25, target));
+                    split.SetRight(split.Width - split.SplitterWidth - target);
                 }
                 loading = true;
                 try
@@ -250,7 +250,6 @@ namespace UsageTracker.Ui
             ApplyListIcons();
             ApplyListFont();
             ScaleColumns(ratio);
-            split.SetRight((int)Math.Round(split.Panel2.Width * ratio));
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
             if (proc != null) proc.Rescale(ratio, titleFont, boldFont);
             RefreshData();         // 하단 그래프 높이와 상세 패널도 새 배율로

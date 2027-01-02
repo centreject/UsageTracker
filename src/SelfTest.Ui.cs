@@ -43,6 +43,18 @@ namespace UsageTracker
             True("벗어난 창은 안으로", Ui.UiScale.Inside(new Rectangle(900, 400, 1350, 950), new Rectangle(0, 0, 2560, 1380)) == new Rectangle(900, 400, 1350, 950)
                 && Ui.UiScale.Inside(new Rectangle(1500, 400, 1350, 950), new Rectangle(0, 0, 2560, 1300)) == new Rectangle(1210, 350, 1350, 950));
 
+            using (var s = new Ui.ThinSplit { Dock = DockStyle.None, Size = new Size(1000, 300) })
+            {
+                s.SetRight(300);
+                s.Width = 60;       // 창을 최소화한 동안
+                s.Scale(new SizeF(1.5f, 1.5f));
+                s.Width = 1500;
+                Near("오른쪽 칸은 자리가 없던 동안에도 폭을 기억하고 배율을 따라감", 450, s.Panel2.Width, 1);
+                s.Scale(new SizeF(0.5f, 0.5f));
+                s.Width = 800;
+                Near("경계가 1픽셀이어도 절반으로 줄일 수 있음", 225, s.Panel2.Width, 1);
+            }
+
             string dir = NewDir(), ini = Path.Combine(dir, "ui.ini");
             File.WriteAllText(ini, "x=10\r\ny=10\r\nw=1000\r\nh=720\r\nsplit=600\r\n");      // 1.0.2가 남긴 것: 배율이 없다
             using (var f = new Ui.MainForm(dir) { DevMode = true, ShowInTaskbar = false })

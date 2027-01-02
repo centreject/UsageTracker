@@ -30,7 +30,7 @@ namespace UsageTracker.Ui
         {
             if (c is Form || c is Panel || c is SplitterPanel || c is TableLayoutPanel || c is FlowLayoutPanel || c is UserControl)
             {
-                c.BackColor = c.Tag as string == "panel" ? t.Panel : c.Tag as string == "warn" ? WarnBack(t) : c.Tag as string == "frame" ? t.Border : t.Back;
+                c.BackColor = c.Tag as string == "panel" ? t.Panel : c.Tag as string == "warn" ? WarnBack(t) : t.Back;
                 c.ForeColor = t.Text;
                 if (c is DetailPanel) ((DetailPanel)c).Theme = t;
                 if (c is ProcessView) ((ProcessView)c).Theme = t;
@@ -78,11 +78,11 @@ namespace UsageTracker.Ui
                 c.ForeColor = t.Text;
                 if (c is TextBox && ((TextBox)c).Multiline) DarkScrollBars(c, t);   // 업데이트 창의 변경 내용 등
             }
-            else if (c is ComboBox)
+            else if (c is ThemedComboBox)
             {
-                ((ComboBox)c).FlatStyle = FlatStyle.Flat;
                 c.BackColor = t.Dark ? t.Panel : Color.White;
                 c.ForeColor = t.Text;
+                ((ThemedComboBox)c).Theme = t;
             }
             else if (c is ListBox)
             {
@@ -151,6 +151,40 @@ namespace UsageTracker.Ui
         /// <summary>경고 띠(기록 프로그램 꺼짐) 배경·글씨.</summary>
         public static Color WarnBack(Theme t) { return t.Dark ? Color.FromArgb(0x4a, 0x3b, 0x10) : Color.FromArgb(0xff, 0xf1, 0xc2); }
         public static Color WarnText(Theme t) { return t.Dark ? Color.FromArgb(0xf5, 0xd7, 0x7a) : Color.FromArgb(0x6b, 0x52, 0x00); }
+
+        /// <summary>테마 색 고르기 상자 (목록에서 하나 고르는 것만). 평면 콤보 상자는 다크 테마에서도 테두리와 단추가 흰색이라, 다 그린 뒤 덮어 그린다.</summary>
+        public sealed class ThemedComboBox : ComboBox
+        {
+            Theme theme;
+            public Theme Theme { get { return theme; } set { theme = value; Invalidate(); } }
+
+            public ThemedComboBox() { DropDownStyle = ComboBoxStyle.DropDownList; FlatStyle = FlatStyle.Flat; }
+
+            // Windows는 고른 것이나 포커스가 바뀌면 WM_PAINT 없이 바로 그린다: 다시 덮어 그리게 한다
+            protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+            protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
+
+            protected override void WndProc(ref Message m)
+            {
+                IntPtr given = m.WParam;      // WinForms가 그리면서 m.WParam에 제가 연 DC를 넣고, 닫은 뒤에도 그대로 둔다
+                base.WndProc(ref m);
+                if (m.Msg != 0x000F /*WM_PAINT*/ || theme == null) return;
+                using (var g = given == IntPtr.Zero ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(given)) Draw(g);
+            }
+
+            void Draw(Graphics g)
+            {
+                int button = UiScale.Px(this, 20), a = UiScale.Px(this, 4), x = Width - button / 2 - 1, y = Height / 2;
+                using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
+                using (var p = new Pen(theme.Subtle)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+                using (var b = new SolidBrush(ForeColor)) g.FillPolygon(b, new[] { new Point(x - a, y - a / 2), new Point(x + a + 1, y - a / 2), new Point(x, y - a / 2 + a + 1) });
+                var text = new Rectangle(UiScale.Px(this, 3), 1, Width - button - UiScale.Px(this, 3), Height - 2);
+                TextRenderer.DrawText(g, Text, Font, text, ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(3, 3, Width - button - 3, Height - 6));
+            }
+        }
 
         /// <summary>
         /// 테마 색 체크 상자. 기본 평면 체크 상자는 다크 테마에서 회색으로 채운 사각형이라 켜짐·꺼짐을 구분하기 어렵다:
