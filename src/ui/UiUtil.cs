@@ -73,6 +73,12 @@ namespace UsageTracker.Ui
     static class UiScale
     {
         public static int Px(Control c, int px) { return (int)Math.Round(px * c.DeviceDpi / 96.0); }
+
+        /// <summary>
+        /// 글꼴 크기에 맞춘 배율 (96 DPI에서 9포인트가 1배). 지금은 화면 배율이 얼마든 DeviceDpi가 96으로 나와(docs/progress.md)
+        /// Px로 정한 칸은 커지지 않는데 글자는 커진다: 글자가 들어갈 칸은 이것으로 정한다.
+        /// </summary>
+        public static double OfFont(Font f) { return f.SizeInPoints / 9 * f.GetHeight() / f.GetHeight(96); }
     }
 
     /// <summary>시간·비율 표시 형식.</summary>

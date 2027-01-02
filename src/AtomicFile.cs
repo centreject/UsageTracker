@@ -13,7 +13,29 @@ namespace UsageTracker
         public static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
         /// <summary>임시 파일에 쓰고 디스크에 내린 뒤 MoveFileEx로 바꿔치기해, 읽기 중 충돌과 도중 전원 차단 손상을 막는다.</summary>
-        public static void WriteAllText(string path, string text)
+        public static void WriteAllText(string path, string text) { Write(path, sw => sw.Write(text)); }
+
+        /// <summary>
+        /// 줄마다 map을 거쳐 바꿔 쓴다 (null이면 그 줄을 지운다). 바뀌는 줄이 없으면 파일을 건드리지 않고 false.
+        /// 한 줄씩만 메모리에 올리므로 기록 모드에서 큰 파일을 고쳐도 메모리가 늘지 않는다.
+        /// </summary>
+        public static bool RewriteLines(string path, Func<string, string> map)
+        {
+            bool changed = false;
+            foreach (var line in ReadLinesShared(path)) if (!ReferenceEquals(map(line), line)) { changed = true; break; }
+            if (!changed) return false;
+            Write(path, sw =>
+            {
+                foreach (var line in ReadLinesShared(path))
+                {
+                    string r = map(line);
+                    if (r != null) sw.Write(r + "\r\n");
+                }
+            });
+            return true;
+        }
+
+        static void Write(string path, Action<StreamWriter> content)
         {
             // 임시 파일 이름을 쓸 때마다 달리해, 두 프로세스(기록 모드·화면 모드)가 같은 파일을 동시에 저장해도 서로의 임시 파일을 건드리지 않게 한다
             string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
@@ -22,7 +44,7 @@ namespace UsageTracker
                 using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var sw = new StreamWriter(fs, Utf8NoBom))
                 {
-                    sw.Write(text);
+                    content(sw);
                     sw.Flush();
                     fs.Flush(true);
                 }

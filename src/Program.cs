@@ -11,10 +11,11 @@ namespace UsageTracker
     ///   --ui              화면 모드 (통계 창). 트레이 더블클릭·"열기"가 이것으로 실행한다
     ///   --data=폴더       데이터 폴더 지정 (개발·시험용. 지정하면 자동 시작을 건드리지 않는다)
     ///   --tick=초 --flush=초 --idle=초   주기·자리 비움 기준을 바꾼다 (시험용)
+    ///   --proc-clean      프로세스 기록을 정리하고 끝난다. 기록 모드가 하루 한 번 실행한다
     /// </summary>
     static class Program
     {
-        static readonly IntPtr TimerTickId = (IntPtr)1, TimerIdleId = (IntPtr)2, TimerFlushId = (IntPtr)3, TimerPauseId = (IntPtr)4, TimerHealthId = (IntPtr)5, TimerUwpRetryId = (IntPtr)6, TimerForegroundId = (IntPtr)7;
+        static readonly IntPtr TimerTickId = (IntPtr)1, TimerIdleId = (IntPtr)2, TimerFlushId = (IntPtr)3, TimerPauseId = (IntPtr)4, TimerHealthId = (IntPtr)5, TimerUwpRetryId = (IntPtr)6, TimerForegroundId = (IntPtr)7, TimerProcId = (IntPtr)8;
         const uint IdlePollMs = 2000, ForegroundPollMs = 1000;
 
         static IntPtr hwnd;
@@ -23,6 +24,7 @@ namespace UsageTracker
         static IntPtr hook;
         static uint taskbarCreated;
         static Tracker tracker;
+        static RealEnv env;
         static Tray tray;
         static Settings settings;
         static bool manageAutoStart;
@@ -38,10 +40,11 @@ namespace UsageTracker
             string dataDir = defaultDataDir;
             manageAutoStart = true;
             idleSecOverride = -1;
-            bool ui = false;
+            bool ui = false, clean = false;
             foreach (var a in args)
             {
                 if (a == "--ui") ui = true;
+                else if (a == "--proc-clean") clean = true;
                 else if (a == "--uninstall-cleanup")   // 제거 프로그램(Inno Setup)이 파일을 지우기 전에 부른다
                     return InstallInfo.UninstallCleanup(defaultDataDir, Assembly.GetExecutingAssembly().Location);
                 else if (a.StartsWith("--probe="))
@@ -85,6 +88,12 @@ namespace UsageTracker
                 ErrorLog.Init(dataDir);
                 return RunUi(dataDir, args);
             }
+            if (clean)
+            {
+                ErrorLog.Init(dataDir);
+                ProcCleaner.LowerPriority();
+                return ProcCleaner.Run(dataDir, DateTime.Now);
+            }
 
             bool created;
             // 중복 실행 방지는 데이터 폴더별로: 시험용 폴더(--data)로 띄운 기록 모드가 실제 기록 모드와 함께 돌 수 있게.
@@ -110,7 +119,8 @@ namespace UsageTracker
 
                 var writer = new SessionWriter(dataDir);
                 var resolver = new AppResolver(writer.LoadAppInfo(), dataDir);
-                tracker = new Tracker(new RealEnv(resolver), writer);
+                env = new RealEnv(resolver);
+                tracker = new Tracker(env, writer);
                 tracker.IdleThresholdMs = idleSecOverride == 0 ? int.MaxValue
                     : (idleSecOverride > 0 ? idleSecOverride : settings.IdleMinutes * 60) * 1000;
                 tracker.TickIntervalMs = (int)tickMs;
@@ -146,6 +156,8 @@ namespace UsageTracker
                 }
                 CleanupOldExe();
                 UpdateTip();
+                ApplyProcSetting();
+                nextClean = DateTime.Now.AddMinutes(10);
                 Native.SetTimer(hwnd, TimerTickId, tickMs, IntPtr.Zero);
                 Native.SetTimer(hwnd, TimerFlushId, flushMs, IntPtr.Zero);
                 Native.SetTimer(hwnd, TimerHealthId, 3600 * 1000, IntPtr.Zero);   // 자원 사용 기록 (1시간마다)
@@ -225,6 +237,53 @@ namespace UsageTracker
             string args = "--ui" + extra + (manageAutoStart ? "" : " " + QuoteArg("--data=" + dataDir));
             if (!Native.StartProcess(exePath, QuoteArg(exePath) + " " + args, Path.GetDirectoryName(exePath)))
                 Native.ShellExecute(IntPtr.Zero, "open", exePath, args, null, 1);   // 만일을 위한 대비
+        }
+
+        // ---------- 프로세스 기록 ----------
+
+        static bool procOn;
+        static DateTime nextClean = DateTime.MaxValue;
+
+        /// <summary>설정에 맞춰 프로세스 기록을 켜거나 끈다. 꺼져 있으면 타이머도 객체도 만들지 않는다.</summary>
+        static void ApplyProcSetting()
+        {
+            if (settings.ProcMonitor == procOn) return;
+            Health.Log("stop");          // 켰을 때와 껐을 때의 자원 사용을 나눠 볼 수 있게 여기서 끊는다
+            procOn = Health.ProcMonitor = settings.ProcMonitor;
+            if (procOn)
+            {
+                StartProcMonitor();
+                Native.SetTimer(hwnd, TimerProcId, tickMs / 6, IntPtr.Zero);   // 1분에 여섯 번 (시험에서 주기를 줄이면 함께 준다)
+            }
+            else
+            {
+                Native.KillTimer(hwnd, TimerProcId);
+                tracker.UseProcMonitor(null);
+            }
+            Health.Log("start");
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void StartProcMonitor()
+        {
+            tracker.UseProcMonitor(new ProcMonitor(env, new RealProcSource(env.AppWindowPids), dataDir));
+        }
+
+        /// <summary>
+        /// 하루 한 번(켠 뒤 10분, 그다음은 자정 10분 뒤) 프로세스 기록을 정리하는 프로세스를 잠깐 띄운다: 끝난 날의 자리 비움 값을 계산하고
+        /// 보관 기간이 지난 파일을 지운다. 기능을 꺼도 남은 기록의 보관 기간은 지킨다. 전체 화면(게임·영상) 중에는 미룬다.
+        /// </summary>
+        static void MaybeClean()
+        {
+            if (DateTime.Now < nextClean || tracker.ForegroundFullscreen) return;
+            nextClean = DateTime.Today.AddDays(1).AddMinutes(10);
+            if (procOn || Directory.GetFiles(dataDir, ProcFormat.AllFiles).Length > 0) StartClean(dataDir, exePath, !manageAutoStart);
+        }
+
+        internal static void StartClean(string dir, string exe, bool passDir)
+        {
+            if (!Native.StartProcess(exe, QuoteArg(exe) + " --proc-clean" + (passDir ? " " + QuoteArg("--data=" + dir) : ""), Path.GetDirectoryName(exe)))
+                ErrorLog.Write("proc-clean", new System.ComponentModel.Win32Exception());
         }
 
         static bool oldExePending = true;
@@ -359,6 +418,7 @@ namespace UsageTracker
                         if (!RecorderLink.ParseData(lParam, out op, out ids)) return IntPtr.Zero;
                         if (op == RecorderLink.OpDelete) tracker.DeleteApps(ids);
                         else tracker.ResetAll();
+                        if (ProcFiles.PurgePending(dataDir)) StartClean(dataDir, exePath, !manageAutoStart);
                         UpdateIdleTimer();
                         UpdateTip();
                         return (IntPtr)1;
@@ -387,6 +447,7 @@ namespace UsageTracker
                 UpdateIdleTimer();
                 UpdateTip();   // 오늘 사용 시간 (분 단위라 1분에 한 번이면 충분)
                 Safe("update", MaybeCheckUpdate);
+                Safe("proc-clean", MaybeClean);
                 CleanupOldExe();
                 Native.TrimMemory();   // 매분 비운다: 저장 때(5분)만 비우면 작업 메모리가 6~7MB로 머문다 (가속 시험 2026-12-01). 줄어드는 CPU는 1분에 약 2ms뿐
             }
@@ -399,6 +460,10 @@ namespace UsageTracker
                 tracker.Flush();
                 UpdateIdleTimer();   // 잔 공백이나 바뀐 시각을 저장 전에 나누면서 상태가 바뀌었을 수 있다
                 Native.TrimMemory();
+            }
+            else if (id == TimerProcId)
+            {
+                tracker.CheckProcesses();
             }
             else if (id == TimerHealthId)
             {
@@ -517,6 +582,7 @@ namespace UsageTracker
                     settings = new Settings(dataDir);
                     if (idleSecOverride < 0) tracker.IdleThresholdMs = settings.IdleMinutes * 60 * 1000;
                     tracker.SetExcluded(settings.Exclude);
+                    ApplyProcSetting();
                     // 설정 창에서 자동 시작을 꺼짐→켜짐으로 바꿨을 때만 Windows 쪽 "사용 안 함"을 덮어쓴다
                     if (manageAutoStart) AutoStart.Apply(settings.AutoStart, exePath, settings.AutoStart && !wasAuto);
                     break;

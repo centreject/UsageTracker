@@ -30,8 +30,10 @@ namespace UsageTracker.Ui
         {
             if (c is Form || c is Panel || c is SplitterPanel || c is TableLayoutPanel || c is FlowLayoutPanel || c is UserControl)
             {
-                c.BackColor = c.Tag as string == "panel" ? t.Panel : c.Tag as string == "warn" ? WarnBack(t) : t.Back;
+                c.BackColor = c.Tag as string == "panel" ? t.Panel : c.Tag as string == "warn" ? WarnBack(t) : c.Tag as string == "frame" ? t.Border : t.Back;
                 c.ForeColor = t.Text;
+                if (c is DetailPanel) ((DetailPanel)c).Theme = t;
+                if (c is ProcessView) ((ProcessView)c).Theme = t;
                 // 스크롤되는 패널(상세 패널 등)의 스크롤바도 테마에 맞춘다 (다크에서 흰 스크롤바가 튀지 않게)
                 if (!(c is Form) && ((ScrollableControl)c).AutoScroll) DarkScrollBars(c, t);
             }
@@ -49,6 +51,7 @@ namespace UsageTracker.Ui
             {
                 c.ForeColor = c.Tag as string == "subtle" ? t.Subtle : c.Tag as string == "danger" ? Danger(t) : c.Tag as string == "warn" ? WarnText(t) : t.Text;
             }
+            else if (c is ViewTab) { c.BackColor = t.Back; ((ViewTab)c).Theme = t; }
             else if (c is RadioButton && ((RadioButton)c).Appearance == Appearance.Button)
             {
                 var r = (RadioButton)c;
@@ -75,6 +78,12 @@ namespace UsageTracker.Ui
                 c.ForeColor = t.Text;
                 if (c is TextBox && ((TextBox)c).Multiline) DarkScrollBars(c, t);   // 업데이트 창의 변경 내용 등
             }
+            else if (c is ComboBox)
+            {
+                ((ComboBox)c).FlatStyle = FlatStyle.Flat;
+                c.BackColor = t.Dark ? t.Panel : Color.White;
+                c.ForeColor = t.Text;
+            }
             else if (c is ListBox)
             {
                 c.BackColor = t.Dark ? t.Panel : Color.White;
@@ -89,6 +98,7 @@ namespace UsageTracker.Ui
             }
             else if (c is TimelineControl) { ((TimelineControl)c).Theme = t; c.Invalidate(); }
             else if (c is HourlyChart) { ((HourlyChart)c).Theme = t; c.Invalidate(); }
+            else if (c is ProcChart) ((ProcChart)c).Theme = t;
 
             if (c.ContextMenuStrip != null) Menu(c.ContextMenuStrip, t);
             foreach (Control child in c.Controls) Apply(child, t);
@@ -190,6 +200,33 @@ namespace UsageTracker.Ui
                 TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Mix(theme.Back, theme.Text, 0.42),
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, tr);
+            }
+        }
+
+        /// <summary>창 맨 위에서 화면을 바꾸는 탭. 고른 탭은 굵은 글씨와 강조색 밑줄.</summary>
+        public sealed class ViewTab : RadioButton
+        {
+            Theme theme = Theme.Light();
+            bool over;
+            Font bold, boldBase;
+            public Theme Theme { get { return theme; } set { theme = value; Invalidate(); } }
+
+            public ViewTab() { Appearance = Appearance.Button; FlatStyle = FlatStyle.Flat; Cursor = Cursors.Hand; }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); over = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = false; Invalidate(); }
+            protected override void OnCheckedChanged(EventArgs e) { base.OnCheckedChanged(e); Invalidate(); }
+            protected override void Dispose(bool disposing) { if (disposing && bold != null) { bold.Dispose(); bold = null; } base.Dispose(disposing); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                if (bold == null || boldBase != Font) { if (bold != null) bold.Dispose(); boldBase = Font; bold = new Font(Font, FontStyle.Bold); }
+                e.Graphics.Clear(theme.Back);
+                int line = UiScale.Px(this, 3);
+                var r = new Rectangle(0, 0, Width, Height - line);
+                TextRenderer.DrawText(e.Graphics, Text, Checked ? bold : Font, r, Checked || over ? theme.Text : theme.Subtle, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                if (Checked || over) using (var b = new SolidBrush(Checked ? theme.Accent : theme.Border)) e.Graphics.FillRectangle(b, 0, Height - line, Width, line);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, r);
             }
         }
 

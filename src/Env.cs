@@ -17,6 +17,7 @@ namespace UsageTracker
         HashSet<string> VisibleApps();            // 보이는 창이 있는 앱 ID
         string WatchedApp(IntPtr fg, HashSet<string> audioApps);   // 입력 없이, 맨 앞이 아닌 창으로 보고 있는 앱 (없으면 null)
         string NameOf(string appId);
+        string PathOf(string appId);              // 앱의 실행 파일 경로 (모르면 null)
         List<AppInfo> NewApps { get; }
         void ResetApps();                         // 전체 초기화 후 앱 정보를 처음부터 다시 모은다
         void ForgetAudio(IEnumerable<string> ids); // 기록 삭제된 앱의 최근 소리 기억을 비운다
@@ -48,6 +49,7 @@ namespace UsageTracker
         public IntPtr Foreground() { return Native.GetForegroundWindow(); }
         public string AppOf(IntPtr hwnd) { return apps.ForegroundApp(hwnd); }
         public string NameOf(string appId) { return apps.NameOf(appId); }
+        public string PathOf(string appId) { return apps.PathOf(appId); }
         public List<AppInfo> NewApps { get { return apps.NewApps; } }
         public void ResetApps() { apps.Reset(); audioMemory.Clear(); }
         public void ForgetAudio(IEnumerable<string> ids) { audioMemory.Forget(ids); }
@@ -67,6 +69,49 @@ namespace UsageTracker
             return audioMemory.Update(heard, Ts());
         }
 
+        HashSet<uint> appWindowPids = new HashSet<uint>();   // 마지막으로 창을 훑었을 때 앱 창이 있던 프로세스
+        long windowsSeenAt = long.MinValue;
+
+        /// <summary>앱 창이 있는 프로세스 (프로세스 기록용). 방금 VisibleApps가 창을 훑었으면 그 결과를 함께 쓴다 (잠금 중에는 훑지 않는다).</summary>
+        public HashSet<uint> AppWindowPids()
+        {
+            if (windowsSeenAt == long.MinValue || Ts() - windowsSeenAt > Clock.MsToTs(1000)) EachAppWindow((h, pid) => { }, null);
+            return appWindowPids;
+        }
+
+        /// <summary>
+        /// 보이는 앱 창마다 부른다: 주인 창이 없고, 도구 창이 아니고, 제목이 있고, 앱이 스스로 숨기지 않은 창. UWP 앱은 틀이 아닌 안쪽 프로세스로.
+        /// any를 주면 그 조건에 들지 않아도 보이는 창이 있는 프로세스까지 모두 담는다.
+        /// </summary>
+        void EachAppWindow(Action<IntPtr, uint> found, HashSet<uint> any)
+        {
+            appWindowPids = new HashSet<uint>();
+            Native.EnumWindows((h, l) =>
+            {
+                if (!Native.IsWindowVisible(h)) return true;
+                uint pid = Native.WindowPid(h);
+                if (any != null) any.Add(pid);
+                if (Native.GetWindow(h, Native.GW_OWNER) != IntPtr.Zero) return true;
+                if ((Native.GetWindowLong(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) != 0) return true;
+                if (Native.GetWindowTextLength(h) == 0) return true;
+                int cloaked;
+                if (Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && (cloaked & Native.DWM_CLOAKED_APP) != 0) return true;
+
+                string cls = Native.ClassName(h);
+                if (cls == "ApplicationFrameWindow")
+                {
+                    uint inner = AppResolver.InnerUwpPid(h, pid);
+                    if (inner == 0) return true;
+                    pid = inner;
+                    if (any != null) any.Add(pid);
+                }
+                if (!AppResolver.IsShellWindow(cls)) appWindowPids.Add(pid);
+                found(h, pid);
+                return true;
+            }, IntPtr.Zero);
+            windowsSeenAt = Ts();
+        }
+
         public HashSet<string> VisibleApps()
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -82,28 +127,11 @@ namespace UsageTracker
             catch (Exception ex) { ErrorLog.Write("cli", ex); }
 
             var windowPids = new HashSet<uint>();   // 보이는 창이 하나라도 있는 프로세스 (CLI에서 뺀다)
-            Native.EnumWindows((h, l) =>
+            EachAppWindow((h, pid) =>
             {
-                if (!Native.IsWindowVisible(h)) return true;
-                uint pid = Native.WindowPid(h);
-                windowPids.Add(pid);
-                if (Native.GetWindow(h, Native.GW_OWNER) != IntPtr.Zero) return true;
-                if ((Native.GetWindowLong(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) != 0) return true;
-                if (Native.GetWindowTextLength(h) == 0) return true;
-                int cloaked;
-                if (Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out cloaked, 4) == 0 && (cloaked & Native.DWM_CLOAKED_APP) != 0) return true;
-
-                if (Native.ClassName(h) == "ApplicationFrameWindow")
-                {
-                    uint inner = AppResolver.InnerUwpPid(h, pid);
-                    if (inner == 0) return true;
-                    pid = inner;
-                    windowPids.Add(pid);
-                }
                 string id = apps.RunningApp(pid, h, cache, snapExes);
                 if (id != null) set.Add(id);
-                return true;
-            }, IntPtr.Zero);
+            }, windowPids);
 
             // 터미널 안의 CLI 도구 (창이 없어서 위에서는 안 잡힌다)
             if (procs != null)

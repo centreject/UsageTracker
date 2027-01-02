@@ -203,6 +203,59 @@ namespace UsageTracker.Ui
         }
     }
 
+    /// <summary>두 탭의 목록이 함께 쓰는 그리기.</summary>
+    static class ListPaint
+    {
+        /// <summary>한 줄(SingleLine)이라고 알려야 높이를 따로 재지 않는다.</summary>
+        public const TextFormatFlags Text = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+        public static void Header(DrawListViewColumnHeaderEventArgs e, Theme theme, string text, Font font)
+        {
+            using (var b = new SolidBrush(theme.Back)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (var p = new Pen(theme.Border)) e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                        (e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left);
+            var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, text, font, r, theme.Subtle, flags);
+        }
+
+        /// <summary>줄의 바탕과 칸 자리. 선택한 줄은 왼쪽에 강조색 띠도 그린다 (배경색만으로는 약하다는 피드백).</summary>
+        public static Rectangle[] Row(Graphics g, Theme theme, ListView list, ListViewItem item)
+        {
+            var bounds = item.Bounds;
+            var cells = new Rectangle[list.Columns.Count];
+            int x = bounds.X;
+            for (int i = 0; i < cells.Length; i++) { cells[i] = new Rectangle(x, bounds.Y, list.Columns[i].Width, bounds.Height); x += cells[i].Width; }
+            bool selected = item.Selected;
+            Color back = theme.Back;
+            if (selected)
+                back = theme.Dark ? Color.FromArgb(list.Focused ? 0x24 : 0x33, list.Focused ? 0x4a : 0x33, list.Focused ? 0x7a : 0x31)
+                                  : (list.Focused ? Color.FromArgb(0xcc, 0xe0, 0xfa) : Color.FromArgb(0xe3, 0xe2, 0xdc));
+            using (var b = new SolidBrush(back)) g.FillRectangle(b, bounds.X, bounds.Y, x - bounds.X, bounds.Height);
+            if (selected) using (var b = new SolidBrush(theme.Accent)) g.FillRectangle(b, bounds.X, bounds.Y, UiScale.Px(list, 3), bounds.Height);
+            return cells;
+        }
+
+        /// <summary>
+        /// Ctrl+휠이면 목록을 굴리지 않고 zoom(칸 수)을 부른다: 목록 글자 크기 (넓은 화면·전체 화면에서 글자가 작다는 피드백).
+        /// 터치패드처럼 휠 값이 잘게 오면 한 칸(120)이 모일 때마다.
+        /// </summary>
+        public static void ZoomOnWheel(ListView list, Action<int> zoom)
+        {
+            int sum = 0;
+            list.MouseWheel += (s, e) =>
+            {
+                if ((Control.ModifierKeys & Keys.Control) == 0) { sum = 0; return; }
+                var he = e as HandledMouseEventArgs;
+                if (he != null) he.Handled = true;
+                sum += e.Delta;
+                int steps = sum / 120;
+                sum -= steps * 120;
+                if (steps != 0) zoom(steps);
+            };
+        }
+    }
+
     /// <summary>ListView 머리글(OwnerDraw)을 다시 그리게 한다.</summary>
     static class SortArrow
     {

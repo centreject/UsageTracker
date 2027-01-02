@@ -16,6 +16,8 @@ namespace UsageTracker
     {
         readonly IEnv env;
         readonly SessionWriter writer;
+        ProcMonitor proc;             // 프로세스 기록 (설정에서 켰을 때만. 꺼져 있으면 null)
+        int procErrors;
 
         Segment active, used, on;
         readonly Dictionary<string, Segment> running = new Dictionary<string, Segment>(StringComparer.OrdinalIgnoreCase);
@@ -108,6 +110,7 @@ namespace UsageTracker
         public void SetExcluded(IEnumerable<string> ids)
         {
             excluded = new HashSet<string>(ids ?? new string[0], StringComparer.OrdinalIgnoreCase);
+            WithProc(p => p.SetExcluded(ExcludedPaths()));
             if (watchApp != null && excluded.Contains(watchApp)) watchApp = null;
             if (lastActiveApp != null && excluded.Contains(lastActiveApp)) lastActiveApp = null;
             if (!started || suspended) return;
@@ -115,6 +118,38 @@ namespace UsageTracker
             RefreshForeground();
             Reconcile();
             RefreshRunning();
+        }
+
+        // ---------- 프로세스 기록 ----------
+
+        /// <summary>프로세스 기록을 켜거나(monitor) 끈다(null). 일시정지·절전·저장·삭제는 이 클래스가 함께 전한다.</summary>
+        public void UseProcMonitor(ProcMonitor monitor)
+        {
+            WithProc(p => { p.Stop(); p.Flush(); });
+            proc = monitor;
+            WithProc(p =>
+            {
+                p.TickIntervalMs = TickIntervalMs;
+                p.SetPaused(paused);
+                p.SetExcluded(ExcludedPaths());
+                p.Start();
+            });
+        }
+
+        /// <summary>10초마다: 새로 뜨고 끝난 프로세스.</summary>
+        public void CheckProcesses()
+        {
+            if (!suspended) WithProc(p => p.Check());
+        }
+
+        HashSet<string> ExcludedPaths() { return ProcFiles.PathsOf(excluded, env.PathOf); }
+
+        /// <summary>프로세스 기록에서 난 오류가 사용 시간 기록을 막지 않게 한다. 같은 오류가 10초마다 쌓이지 않도록 잇따른 오류는 세 번만 적는다.</summary>
+        void WithProc(Action<ProcMonitor> action)
+        {
+            if (proc == null) return;
+            try { action(proc); procErrors = 0; }
+            catch (Exception ex) { if (procErrors++ < 3) ErrorLog.Write("proc", ex); }
         }
 
         string Resolve(IntPtr hwnd, out bool isExcluded)
@@ -218,6 +253,7 @@ namespace UsageTracker
             OnTimeChanged();   // 방금 바뀐 시각은 여기서 나눈다 (Flush에서 나누면 구간이 다시 열린다)
             CutMissedGap(env.Ts(), env.Now());
             CloseAll(env.Ts());
+            WithProc(p => p.Stop());
             Flush();
         }
 
@@ -289,6 +325,7 @@ namespace UsageTracker
                 RefreshForeground();
                 Reconcile();
                 RefreshRunning();
+                WithProc(p => p.Resume());
             }
             return true;
         }
@@ -306,6 +343,7 @@ namespace UsageTracker
             RefreshForeground();
             Reconcile();
             if (!paused) RefreshRunning();
+            WithProc(p => p.SetPaused(paused));
         }
 
         /// <summary>
@@ -365,6 +403,12 @@ namespace UsageTracker
         // ---------- 주기 작업 (기본 1분) ----------
 
         public void Tick()
+        {
+            TickUsage();
+            if (!suspended) WithProc(p => { p.SetExcluded(ExcludedPaths()); p.Minute(); });   // 잠금·일시정지 중에도. 업데이트로 바뀐 제외 앱의 경로는 여기서 따라간다
+        }
+
+        void TickUsage()
         {
             OnTimeChanged();   // 시간대 변경처럼 시각 변경 알림이 오지 않았을 수 있는 경우도 1분 안에 반영
             long ts = env.Ts();
@@ -652,6 +696,9 @@ namespace UsageTracker
         public void DeleteApps(ICollection<string> ids)
         {
             Flush();   // 버퍼에 있던 줄까지 파일에 쓴 뒤 지운다
+            var paths = ProcFiles.PathsOf(ids, env.PathOf);
+            ProcFiles.Delete(writer.Dir, paths, env.Now());   // 정리 프로세스와 겹치면 여기서 멈춘다: 사용 기록을 지우기 전에
+            WithProc(p => p.Deleted(paths));
             DataMaintenance.DeleteApps(writer.Dir, ids);
             env.ForgetAudio(ids);
             var set = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
@@ -670,6 +717,7 @@ namespace UsageTracker
             held.Clear();
             Flush();
             DataMaintenance.ResetAll(writer.Dir);
+            WithProc(p => p.Reset());
             env.ResetApps();
             ClearException();
             lastActiveApp = null;
@@ -716,6 +764,7 @@ namespace UsageTracker
             open.AddRange(running.Values);
             writer.Flush(now, open);
             writer.AppendAppInfo(env.NewApps);
+            WithProc(p => p.Flush());
         }
     }
 }

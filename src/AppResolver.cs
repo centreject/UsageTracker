@@ -32,6 +32,9 @@ namespace UsageTracker
             "applicationframehost.exe"
         };
 
+        /// <summary>창이 보여도 사용자가 쓰는 앱이 아닌 시스템 화면 프로세스인지.</summary>
+        public static bool IsShell(string exeName) { return ShellExes.Contains(exeName); }
+
         // explorer.exe 창 중 앱으로 치지 않는 것 (작업 표시줄, 작업 전환 등)
         static readonly HashSet<string> ExplorerShellClasses = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -39,6 +42,11 @@ namespace UsageTracker
             "TopLevelWindowForOverflowXamlIsland", "XamlExplorerHostIslandWindow",
             "MultitaskingViewFrame", "ForegroundStaging", "TaskListThumbnailWnd", "#32768"
         };
+
+        static bool IsDesktop(string cls) { return cls == "Progman" || cls == "WorkerW"; }
+
+        /// <summary>바탕 화면·작업 표시줄처럼 탐색기가 늘 띄워 두는 창인지.</summary>
+        public static bool IsShellWindow(string cls) { return IsDesktop(cls) || ExplorerShellClasses.Contains(cls); }
 
         public struct ProcMeta { public string Path; public long CreateTime; }
         sealed class HostCacheEntry { public long CreateTime; public Tuple<string, string> Target; }
@@ -82,6 +90,13 @@ namespace UsageTracker
             foreach (var pid in dead) hostCache.Remove(pid);
         }
 
+        /// <summary>앱 ID의 실행 파일 경로 (모르면 null).</summary>
+        public string PathOf(string id)
+        {
+            AppInfo a;
+            return known.TryGetValue(id, out a) ? a.Path : null;
+        }
+
         public string NameOf(string id)
         {
             AppInfo a;
@@ -96,7 +111,7 @@ namespace UsageTracker
             if (pid == 0 || pid == ownPid) return null;
 
             string cls = Native.ClassName(hwnd);
-            if (cls == "Progman" || cls == "WorkerW") return Desktop();
+            if (IsDesktop(cls)) return Desktop();
 
             long createTime;
             string path = PathOf(ref pid, hwnd, cls, out createTime);

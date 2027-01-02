@@ -13,7 +13,7 @@ namespace UsageTracker
 
         public bool IsNew { get; private set; }
 
-        static readonly string[] KnownKeys = { "idleminutes", "autostart", "updatecheck", "exclude" };
+        static readonly string[] KnownKeys = { "idleminutes", "autostart", "updatecheck", "exclude", "procmonitor", "prockeepmonths" };
 
         public Settings(string dataDir)
         {
@@ -70,6 +70,23 @@ namespace UsageTracker
             }
         }
 
+        /// <summary>프로세스 기록 (창이 없는 백그라운드 프로그램까지). 기본은 꺼짐.</summary>
+        public bool ProcMonitor
+        {
+            get { return GetInt("procMonitor", 0, 0, 1) == 1; }
+            set { values["procMonitor"] = value ? "1" : "0"; }
+        }
+
+        /// <summary>1분 기록과 실행 기록을 몇 달 보관할지. 0이면 지우지 않는다 (1시간 요약은 늘 계속 보관).</summary>
+        public int ProcKeepMonths
+        {
+            get { int v = GetInt("procKeepMonths", 3, 0, 60); return Array.IndexOf(KeepChoices, v) >= 0 ? v : 3; }
+            set { values["procKeepMonths"] = value.ToString(); }
+        }
+
+        /// <summary>고를 수 있는 보관 기간 (달, 0 = 영구).</summary>
+        public static readonly int[] KeepChoices = { 1, 3, 6, 12, 36, 60, 0 };
+
         int GetInt(string key, int def, int min, int max)
         {
             string s; int v;
@@ -83,6 +100,8 @@ namespace UsageTracker
             sb.Append("idleMinutes=").Append(IdleMinutes).Append("\r\n");
             sb.Append("autoStart=").Append(AutoStart ? 1 : 0).Append("\r\n");
             sb.Append("updateCheck=").Append(UpdateCheck ? 1 : 0).Append("\r\n");
+            sb.Append("procMonitor=").Append(ProcMonitor ? 1 : 0).Append("\r\n");
+            sb.Append("procKeepMonths=").Append(ProcKeepMonths).Append("\r\n");
             var ex = Exclude;
             if (ex.Count > 0) sb.Append("exclude=").Append(string.Join("|", ex.ToArray())).Append("\r\n");
             // 이 버전이 모르는 키(다른 버전이 쓴 설정)는 지우지 않고 그대로 남긴다
