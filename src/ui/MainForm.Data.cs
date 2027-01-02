@@ -17,7 +17,7 @@ namespace UsageTracker.Ui
 
         readonly Dictionary<Period, int> periodWidth = new Dictionary<Period, int>();
 
-        /// <summary>그 기간 종류에서 나올 수 있는 가장 긴 글자의 너비 (배율이 바뀌면 OnDpiRescale에서 비운다).</summary>
+        /// <summary>그 기간 종류에서 나올 수 있는 가장 긴 글자의 너비 (배율이 바뀌면 Rescaled에서 비운다).</summary>
         int PeriodLabelWidth()
         {
             int w;

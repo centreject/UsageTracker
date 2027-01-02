@@ -24,7 +24,7 @@ namespace UsageTracker.Ui
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(20, 16, 20, 16) };
+            var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new Padding(20, 16, 20, 16) };
             var headFont = new Font(Font.FontFamily, Font.Size * 1.3f, FontStyle.Bold);
             FormClosed += (s, e) => headFont.Dispose();
             root.Controls.Add(new Label { Text = "새 버전이 있습니다", Font = headFont, AutoSize = true, Margin = new Padding(0, 0, 0, 8) });

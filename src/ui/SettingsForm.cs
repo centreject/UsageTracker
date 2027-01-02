@@ -19,7 +19,7 @@ namespace UsageTracker.Ui
         bool autoStartInitially;
         readonly CheckBox updateCheck = new Themer.ThemedCheckBox { Text = "새 버전 알림 (일주일에 한 번 확인)", AutoSize = true };
         readonly CheckBox procMonitor = new Themer.ThemedCheckBox { Text = "프로세스 기록 (창이 없는 프로그램까지)", AutoSize = true };
-        readonly ComboBox procKeep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly Themer.ThemedComboBox procKeep = new Themer.ThemedComboBox();
         List<string> excluded = new List<string>();
         bool excludeChanged;
         readonly ListBox excludeList = new ListBox { SelectionMode = SelectionMode.MultiExtended, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };
@@ -53,9 +53,9 @@ namespace UsageTracker.Ui
             try { ownIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = ownIcon; } catch { }
 
             // 두 단으로 나눈다: 한 줄로 늘어놓으면 배율을 키운 노트북 화면에서 아래의 저장 단추가 화면 밖으로 나간다
-            var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 16, 20, 16) };
-            var left = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
-            var right = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(UiScale.Px(this, 32), 0, 0, 0) };
+            var root = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 16, 20, 16) };
+            var left = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = Padding.Empty };
+            var right = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = new Padding(UiScale.Px(this, 32), 0, 0, 0) };
             boldFont = new Font(Font, FontStyle.Bold);
 
             BuildRecordSection(left, boldFont);
@@ -118,10 +118,7 @@ namespace UsageTracker.Ui
             foreach (int m in Settings.KeepChoices) procKeep.Items.Add(m == 0 ? "영구" : m % 12 == 0 ? m / 12 + "년" : m + "개월");
             procKeep.Width = UiScale.Px(this, 90);
             procKeep.SelectedIndex = Array.IndexOf(Settings.KeepChoices, settings.ProcKeepMonths);
-            procKeep.Location = new Point(1, 1);
-            var frame = new Panel { Size = new Size(procKeep.Width + 2, procKeep.Height + 2), Tag = "frame" };      // 평면 콤보 상자에는 테두리가 없다
-            frame.Controls.Add(procKeep);
-            keepRow.Controls.Add(frame);
+            keepRow.Controls.Add(procKeep);
             root.Controls.Add(keepRow);
             long bytes = 0;
             try { foreach (var f in Directory.GetFiles(dataDir, ProcFormat.AllFiles)) bytes += new FileInfo(f).Length; } catch (IOException) { }

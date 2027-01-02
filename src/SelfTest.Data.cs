@@ -156,6 +156,9 @@ namespace UsageTracker
             True("저장한 값 그대로", q.HasBounds && q.X == 100 && q.Y == 50 && q.W == 900 && q.H == 600 && q.Maximized
                 && q.Split == 420 && q.Period == 2 && q.SortCol == 0 && q.SortAsc && q.ShowHidden && q.FavOnly && q.ShowRunning);
 
+            q.Dpi = 144; q.Save(dir);
+            True("창 크기를 잰 배율: 적혀 있지 않으면 100%", Ui.UiPrefs.Load(NewDir()).Dpi == 96 && Ui.UiPrefs.Load(dir).Dpi == 144);
+
             // 목록 글자 크기: 처음 100%, 저장·읽기, 범위(80–200%)·10% 단위로 맞춤
             True("목록 글자 크기 처음 100%", Ui.UiPrefs.Load(NewDir()).ListZoom == 100);
             q.ListZoom = 150; q.Save(dir);

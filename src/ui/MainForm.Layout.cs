@@ -231,13 +231,10 @@ namespace UsageTracker.Ui
 
         void BuildListAndDetail(TableLayoutPanel root)
         {
-            split.Dock = DockStyle.Fill;
-            split.FixedPanel = FixedPanel.Panel2;
             split.BackColor = theme.Border;
             split.Panel1.BackColor = theme.Back;
             split.Panel2.BackColor = theme.Panel;
             split.Panel2.Tag = "panel";
-            split.SplitterWidth = 1;
             split.Margin = new Padding(0, 0, 0, 6);
 
             list.Dock = DockStyle.Fill;
@@ -318,6 +315,7 @@ namespace UsageTracker.Ui
             charts.ColumnCount = 2;
             charts.RowCount = 1;
             charts.Margin = new Padding(0, 0, 0, 4);
+            charts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // 정하지 않으면 그래프가 가졌던 높이보다 작아지지 않아, 배율을 바꾸면 아래가 잘린다
             charts.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
             charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (var c in new[] { trend, hourly })

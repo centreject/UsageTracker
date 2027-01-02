@@ -57,6 +57,7 @@ namespace UsageTracker
         {
             root = Path.Combine(Path.GetTempPath(), "UsageTracker-selftest-" + Process.GetCurrentProcess().Id);
             Directory.CreateDirectory(root);
+            System.Windows.Forms.Application.EnableVisualStyles();      // 통계 창처럼 맨 먼저: 컨트롤을 만든 뒤에 부르면 WinForms가 배율이 바뀌는 메시지를 처리하지 않는다
             var tests = new Dictionary<string, Action>
             {
                 { "T01 기본 전환: 활성·사용·켜짐, 실행 ≥ 활성", T01_Basic },
@@ -148,6 +149,8 @@ namespace UsageTracker
                 { "T87 실제 프로세스·GPU 읽기", T87_ProcRealSource },
                 { "T88 무작위 프로세스: 실제로 일어난 일과 같음", T88_ProcRandom },
                 { "T89 서명 확인, 프로세스 탭의 숫자 표기와 지금 상태", T89_ProcView },
+                { "T90 화면 배율을 따라감", T90_Scaling },
+                { "T91 통계 창을 배율이 다른 모니터로 옮기기, 저장한 창 크기", T91_WindowScaling },
             };
             if (seedsArg != null)
             {

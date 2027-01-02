@@ -4,6 +4,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 
+// Visual Studio는 저절로 붙이지만 csc.exe로 직접 빌드하면 붙지 않는 표시. 없으면 WinForms가 app.config의 PerMonitorV2를 무시해,
+// 화면 배율이 125%여도 글자만 커지고 칸·아이콘은 100% 크기로 나온다 (T90)
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
+
 namespace UsageTracker
 {
     /// <summary>

@@ -69,7 +69,7 @@ namespace UsageTracker.Ui
         readonly Label periodLabel = new Label();
         readonly TimelineControl timeline = new TimelineControl();
         readonly AppListView list = new AppListView();
-        readonly SplitContainer split = new SplitContainer();
+        readonly ThinSplit split = new ThinSplit();
         readonly DetailPanel detail = new DetailPanel();
         readonly HourlyChart hourly = new HourlyChart();
         readonly HourlyChart trend = new HourlyChart();      // 주·월·년의 날짜별(월별) 추이
@@ -106,7 +106,7 @@ namespace UsageTracker.Ui
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(ScalePx(1080), ScalePx(760));
-            MinimumSize = new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(596), 716));
+            MinimumSize = Smallest;
             BackColor = theme.Back;
             ForeColor = theme.Text;
             KeyPreview = true;
@@ -119,7 +119,6 @@ namespace UsageTracker.Ui
 
             BuildLayout();
             BuildMenu();
-            DpiChanged += (s, e) => OnDpiRescale(e.DeviceDpiOld, e.DeviceDpiNew);
             Themer.Apply(this, theme);
             refreshTimer.Tick += (s, e) =>
             {
@@ -154,9 +153,10 @@ namespace UsageTracker.Ui
             };
             // 지난번 창 상태 (위치·크기·탭·정렬·필터). 화면 밖이면 무시
             prefs = UiPrefs.Load(dataDir);
+            FitToScreen = !prefs.HasBounds || prefs.Dpi != DeviceDpi;
             if (prefs.HasBounds)
             {
-                var r = new Rectangle(prefs.X, prefs.Y, prefs.W, prefs.H);
+                var r = new Rectangle(prefs.X, prefs.Y, FromSaved(prefs.W), FromSaved(prefs.H));
                 foreach (var scr in Screen.AllScreens)
                     if (scr.WorkingArea.IntersectsWith(new Rectangle(r.X + 40, r.Y + 10, 120, 40)))
                     {
@@ -165,6 +165,7 @@ namespace UsageTracker.Ui
                         break;
                     }
             }
+            normalDpi = DeviceDpi;
             if (prefs.Maximized) WindowState = FormWindowState.Maximized;
             sortCol = prefs.SortCol;
             sortAsc = prefs.SortAsc;
@@ -186,8 +187,9 @@ namespace UsageTracker.Ui
                 int detailW = Math.Max(detailMin, Math.Min(detailMax, split.Width * 3 / 10));
                 if (split.Width > 50)
                 {
-                    int target = prefs.Split >= listMin && prefs.Split <= split.Width - detailMin ? prefs.Split : Math.Max(listMin, split.Width - detailW);
-                    split.SplitterDistance = Math.Max(25, Math.Min(split.Width - 25, target));
+                    int saved = FromSaved(prefs.Split);
+                    int target = saved >= listMin && saved <= split.Width - detailMin ? saved : Math.Max(listMin, split.Width - detailW);
+                    split.SetRight(split.Width - split.SplitterWidth - target);
                 }
                 loading = true;
                 try
@@ -208,12 +210,19 @@ namespace UsageTracker.Ui
 
         readonly UiPrefs prefs;
 
+        /// <summary>지난번에 저장한 픽셀 값을 지금 배율로: 배율을 바꾸거나 다른 모니터에서 열어도 창에 보이는 양이 같다.</summary>
+        int FromSaved(int px) { return (int)Math.Round(px * (double)DeviceDpi / prefs.Dpi); }
+
+        int normalDpi;      // RestoreBounds를 잰 배율: 최대화한 창을 배율이 다른 모니터로 옮겨도 RestoreBounds는 그대로다
+
         void SavePrefs()
         {
-            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            bool normal = WindowState == FormWindowState.Normal;
+            var b = normal ? Bounds : RestoreBounds;
             prefs.X = b.X; prefs.Y = b.Y; prefs.W = b.Width; prefs.H = b.Height;
+            prefs.Dpi = normal ? DeviceDpi : normalDpi;
             prefs.Maximized = WindowState == FormWindowState.Maximized;
-            prefs.Split = split.SplitterDistance;
+            prefs.Split = (int)Math.Round(split.SplitterDistance * (double)prefs.Dpi / DeviceDpi);
             prefs.Period = (int)(yearBeforeProc && procMode ? Period.Year : period);
             prefs.SortCol = sortCol;
             prefs.SortAsc = sortAsc;
@@ -226,39 +235,36 @@ namespace UsageTracker.Ui
 
         int ScalePx(int px) { return UiScale.Px(this, px); }
 
-        /// <summary>배율이 다른 모니터로 옮겼을 때: 글꼴·컨트롤은 WinForms가 맞추고, 직접 정한 픽셀 값(글꼴·목록 열·그래프 높이·아이콘)은 여기서 맞춘다.</summary>
-        void OnDpiRescale(int oldDpi, int newDpi)
+        Size Smallest { get { return new Size(Math.Min(ScalePx(780), 960), Math.Min(ScalePx(596), 716)); } }
+
+        protected override void Rescaled(double ratio)
         {
-            if (oldDpi <= 0 || newDpi <= 0 || oldDpi == newDpi) return;
-            double r = (double)newDpi / oldDpi;
-            var oldTitle = titleFont; var oldBold = boldFont;
+            MinimumSize = Smallest;
+            var oldTitle = titleFont; var oldBold = boldFont; var oldIcons = icons;
             titleFont = new Font(Font.FontFamily, Font.Size * 1.5f, FontStyle.Bold);
             boldFont = new Font(Font, FontStyle.Bold);
             periodLabel.Font = boldFont;
             detail.TitleFont = titleFont; detail.HeaderFont = boldFont;
-            ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
-            if (rootLayout != null && rootLayout.RowStyles.Count > 3)
-                rootLayout.RowStyles[3].Height = procMode ? 0 : (float)Math.Round((period == Period.Day ? 130 : 200) * newDpi / 96.0);
-            fittingColumns = true;
-            try
-            {
-                for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
-            }
-            finally { fittingColumns = false; }
-            runningColWidth = (int)Math.Round(runningColWidth * r);
-            ratioColWidth = (int)Math.Round(ratioColWidth * r);
-            baseIconSize = (int)Math.Round(16 * newDpi / 96.0);
-            var oldIcons = icons;
+            baseIconSize = ScalePx(16);
             icons = new IconCache(baseIconSize, iconStore);
             ApplyListIcons();
+            ApplyListFont();
+            ScaleColumns(ratio);
             periodWidth.Clear();   // 기간 글자 칸 너비는 글꼴 크기에 따라 다시 잰다
-            if (proc != null) proc.Rescale(r, titleFont, boldFont);
-            RefreshData();
-            if (oldIcons != null) oldIcons.Dispose();
-            if (oldTitle != null) oldTitle.Dispose();
-            if (oldBold != null) oldBold.Dispose();
-            // 목록 글꼴은 창 글꼴을 바탕으로 만들므로, WinForms가 창 글꼴을 새 배율에 맞춘 뒤 다시 만든다
-            if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) { ApplyListFont(); FitNameColumn(); list.Invalidate(); } }));
+            if (proc != null) proc.Rescale(ratio, titleFont, boldFont);
+            RefreshData();         // 하단 그래프 높이와 상세 패널도 새 배율로
+            oldIcons.Dispose(); oldTitle.Dispose(); oldBold.Dispose();
+        }
+
+        /// <summary>목록 열의 너비를 같은 비율로 바꾼다. 이름 열과 좁은 창의 비율 열은 FitNameColumn이 다시 정한다.</summary>
+        void ScaleColumns(double ratio)
+        {
+            int running = (int)Math.Round(runningColWidth * ratio), share = (int)Math.Round(ratioColWidth * ratio);
+            fittingColumns = true;
+            try { for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * ratio); }
+            finally { fittingColumns = false; }
+            runningColWidth = running; ratioColWidth = share;      // 열을 바꾸는 동안의 알림이 덮어쓴 값 대신
+            FitNameColumn();
         }
 
         /// <summary>앱 목록 글자 크기를 바꾼다 (80–200%, 10% 단위). 열 너비도 같은 비율로 키우거나 줄인다.</summary>
@@ -271,19 +277,7 @@ namespace UsageTracker.Ui
             list.BeginUpdate();   // 글꼴·아이콘·열 너비를 다 바꾼 뒤 한 번만 그린다
             ApplyListFont();
             ApplyListIcons();
-            if (r != 1)
-            {
-                fittingColumns = true;
-                try
-                {
-                    for (int i = 1; i < list.Columns.Count; i++) list.Columns[i].Width = (int)Math.Round(list.Columns[i].Width * r);
-                }
-                finally { fittingColumns = false; }
-                runningColWidth = (int)Math.Round(runningColWidth * r);
-                ratioColWidth = (int)Math.Round(ratioColWidth * r);
-            }
-            ratioTextWidth = 0;   // 비율 숫자 자리는 글꼴 크기에 따라 다시 잰다
-            FitNameColumn();
+            ScaleColumns(r);
             list.EndUpdate();
         }
 
