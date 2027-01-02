@@ -56,18 +56,19 @@ namespace UsageTracker
             }
 
             string dir = NewDir(), ini = Path.Combine(dir, "ui.ini");
-            File.WriteAllText(ini, "x=10\r\ny=10\r\nw=1000\r\nh=720\r\nsplit=600\r\n");      // 1.0.2가 남긴 것: 배율이 없다
+            // 1.0.2가 남긴 것: 배율이 없다. Windows는 창을 화면보다 크게 두지 않으므로 GitHub의 시험용 화면(1024×768)에서도 1.25배가 들어가는 크기로 한다
+            File.WriteAllText(ini, "x=10\r\ny=10\r\nw=800\r\nh=600\r\nsplit=500\r\n");
             using (var f = new Ui.MainForm(dir) { DevMode = true, ShowInTaskbar = false })
             {
-                Near("전 버전에서 저장한 창 크기는 배율만큼 키움", 1000 * f.DeviceDpi / 96.0, f.Width, 1);
+                Near("전 버전에서 저장한 창 크기는 배율만큼 키움", 800 * f.DeviceDpi / 96.0, f.Width, 1);
                 MoveAndBack(f);
             }
             var saved = Ui.UiPrefs.Load(dir);
-            True("창 크기와 함께 배율을 저장", saved.Dpi >= 96 && Math.Abs(saved.W - 1000 * saved.Dpi / 96.0) <= 2);
+            True("창 크기와 함께 배율을 저장", saved.Dpi >= 96 && Math.Abs(saved.W - 800 * saved.Dpi / 96.0) <= 2);
             using (var f = new Ui.SettingsForm(Ui.Theme.FromSystem(), dir, true) { ShowInTaskbar = false }) MoveAndBack(f);
         }
 
-        /// <summary>창을 1.5배 배율의 모니터로 옮겼다가 되돌린다: 옮긴 동안 같은 비율로 커지고, 돌아오면 모든 칸이 원래 크기여야 한다.</summary>
+        /// <summary>창을 1.25배 배율의 모니터로 옮겼다가 되돌린다: 옮긴 동안 같은 비율로 커지고, 돌아오면 모든 칸이 원래 크기여야 한다.</summary>
         static void MoveAndBack(Ui.ThemedForm f)
         {
             string name = f.GetType().Name + " ";
@@ -81,7 +82,7 @@ namespace UsageTracker
             var errors = new List<string>();
             System.Threading.ThreadExceptionEventHandler onError = (s, e) => errors.Add(e.Exception.ToString());
             Application.ThreadException += onError;
-            foreach (int next in new[] { dpi, dpi * 3 / 2, dpi, dpi / 2, dpi })      // 절반: 200% 화면에서 연 창을 100% 화면으로
+            foreach (int next in new[] { dpi, dpi * 5 / 4, dpi, dpi / 2, dpi })      // 절반: 200% 화면에서 연 창을 100% 화면으로
             {
                 if (next != f.DeviceDpi) f.MatchMonitor(next);
                 Application.DoEvents();
@@ -98,7 +99,9 @@ namespace UsageTracker
                     if (Math.Abs(now[i] - kv.Value[i]) > (i == 4 ? 0.1 : 4)) { wrong.Add(kv.Key + "[" + i + "] " + kv.Value[i] + " " + now[i]); break; }
                 // 글자는 배율대로 넓어지지 않는다
                 bool text = kv.Key.Substring(kv.Key.LastIndexOf('/')).Contains("Label");
-                if (Math.Abs(moved[4] - kv.Value[4] * 1.5) > 0.1 || !text && kv.Value[2] > 200 && Math.Abs(moved[2] - kv.Value[2] * 1.5) > kv.Value[2] * 0.1)
+                double want = kv.Value[2] * 1.25;
+                if (kv.Key.LastIndexOf('/') == 0) want = Math.Min(want, SystemInformation.MaxWindowTrackSize.Width);      // 창 자체
+                if (Math.Abs(moved[4] - kv.Value[4] * 1.25) > 0.1 || !text && kv.Value[2] > 200 && Math.Abs(moved[2] - want) > kv.Value[2] * 0.05)
                     wrong.Add("옮긴 동안 " + kv.Key + " 폭 " + kv.Value[2] + " " + moved[2] + ", 글꼴 " + kv.Value[4] + " " + moved[4]);
             }
             Same(name + "칸 " + sizes[0].Count + "개", "", string.Join(" | ", wrong));
